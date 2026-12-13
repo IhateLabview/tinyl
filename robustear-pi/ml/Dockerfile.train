@@ -1,0 +1,9 @@
+# Trainings-Image (TensorFlow). Nur bei Bedarf: docker compose --profile train run --rm trainer ...
+FROM python:3.11-slim-bookworm
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 TF_CPP_MIN_LOG_LEVEL=2
+WORKDIR /app
+COPY requirements-train.txt .
+RUN pip install -r requirements-train.txt
+COPY robustear ./robustear
+ENV DATA_DIR=/data MODELS_DIR=/models RESULTS_DIR=/results TFHUB_CACHE_DIR=/models/.tfhub
+CMD ["python", "-m", "robustear.train", "--variant", "all"]

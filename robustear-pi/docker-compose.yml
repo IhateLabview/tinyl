@@ -1,0 +1,128 @@
+# RobustEar - Raspberry-Pi-Stack
+#   docker compose up -d --build            Start aller Dienste
+#   docker compose --profile train run --rm trainer python -m robustear.train --variant all
+name: robustear
+
+x-app-env: &app-env
+  TZ: ${TZ:-Europe/Zurich}
+  MQTT_HOST: mosquitto
+  MQTT_PORT: "1883"
+  MQTT_USER: ${MQTT_USER:-}
+  MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+  INFLUX_URL: http://influxdb:8086
+  INFLUX_TOKEN: ${INFLUX_TOKEN}
+  INFLUX_ORG: ${INFLUX_ORG}
+  INFLUX_BUCKET: ${INFLUX_BUCKET}
+  DEFAULT_MODEL: ${DEFAULT_MODEL:-light}
+  LIVE_HOP_S: ${LIVE_HOP_S:-0.25}
+  CHANNEL_MODE: ${CHANNEL_MODE:-mean}
+  CONF_THRESHOLD: ${CONF_THRESHOLD:-0.6}
+
+x-app-volumes: &app-volumes
+  - ./data:/data
+  - ./models:/models
+  - ./results:/results
+  - ./config:/config:ro
+
+services:
+  # ---------------------------------------------------------------- MQTT-Broker
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+
+  # ---------------------------------------------------------------- Time-Series-DB
+  influxdb:
+    image: influxdb:2.7
+    restart: unless-stopped
+    ports:
+      - "8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET}
+      DOCKER_INFLUXDB_INIT_RETENTION: ${INFLUX_RETENTION:-30d}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+
+  # ---------------------------------------------------------------- Dashboard
+  grafana:
+    image: grafana/grafana-oss:11.4.0
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/robustear.json
+      GF_USERS_DEFAULT_THEME: dark
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_ORG: ${INFLUX_ORG}
+      INFLUX_BUCKET: ${INFLUX_BUCKET}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - influxdb
+
+  # ---------------------------------------------------------------- MQTT -> InfluxDB
+  bridge:
+    build: ./ml
+    image: robustear/app:latest
+    restart: unless-stopped
+    command: ["python", "-m", "robustear.bridge"]
+    environment: *app-env
+    depends_on:
+      - mosquitto
+      - influxdb
+
+  # ---------------------------------------------------------------- ML-Service (Filter + Live-Erkennung)
+  ml:
+    build: ./ml
+    image: robustear/app:latest
+    restart: unless-stopped
+    command: ["python", "-m", "robustear.live"]
+    environment: *app-env
+    volumes: *app-volumes
+    ports:
+      - "8000:8000"
+    depends_on:
+      - mosquitto
+
+  # ---------------------------------------------------------------- SenseHat (LED, Joystick, Sensoren)
+  sensehat:
+    build: ./ml
+    image: robustear/app:latest
+    restart: unless-stopped
+    command: ["python", "-m", "robustear.sensehat"]
+    environment: *app-env
+    volumes: *app-volumes
+    privileged: true          # Zugriff auf /dev/fb*, /dev/input/*, /dev/i2c-1
+    depends_on:
+      - mosquitto
+
+  # ---------------------------------------------------------------- Training (nur bei Bedarf)
+  trainer:
+    build:
+      context: ./ml
+      dockerfile: Dockerfile.train
+    image: robustear/trainer:latest
+    profiles: ["train"]
+    environment: *app-env
+    volumes: *app-volumes
+
+volumes:
+  mosquitto-data:
+  influxdb-data:
+  influxdb-config:
+  grafana-data:

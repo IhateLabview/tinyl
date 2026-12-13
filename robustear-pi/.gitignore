@@ -1,0 +1,17 @@
+.env
+__pycache__/
+data/raw/*/
+data/noise/*.wav
+data/split.json
+models/*.tflite
+models/*.keras
+models/*.json
+models/.tfhub/
+results/*.json
+results/*.md
+config/classes.json
+data/raw_alt*/
+data/noise/
+results/lernkurve/
+results/*.png
+*.zip

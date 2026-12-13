@@ -1,0 +1,7 @@
+{
+  "klatschen": [255, 0, 0],
+  "pfeifen": [0, 0, 255],
+  "klopfen": [0, 255, 0],
+  "sprechen": [255, 255, 0],
+  "hintergrund": [0, 0, 0]
+}

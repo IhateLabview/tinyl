@@ -1,0 +1,1585 @@
+{
+ "uid": "robustear",
+ "title": "RobustEar - Geraeuscherkennung",
+ "tags": [
+  "robustear"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": true,
+ "refresh": "1s",
+ "time": {
+  "from": "now-5m",
+  "to": "now"
+ },
+ "timepicker": {
+  "refresh_intervals": [
+   "1s",
+   "2s",
+   "5s",
+   "10s",
+   "30s",
+   "1m"
+  ]
+ },
+ "templating": {
+  "list": [
+   {
+    "name": "pihost",
+    "label": "Pi-Adresse (fuer Modellwahl)",
+    "type": "textbox",
+    "query": "raspberrypi.local",
+    "current": {
+     "text": "raspberrypi.local",
+     "value": "raspberrypi.local"
+    },
+    "options": [
+     {
+      "selected": true,
+      "text": "raspberrypi.local",
+      "value": "raspberrypi.local"
+     }
+    ],
+    "hide": 0
+   }
+  ]
+ },
+ "annotations": {
+  "list": []
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Erkannte Klasse",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -30s) |> filter(fn: (r) => r._measurement == \"prediction\" and r._field == \"class\") |> group() |> sort(columns: [\"_time\"]) |> last() |> keep(columns: [\"_time\", \"_value\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "- keine Daten -",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     },
+     "displayName": "Klasse"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/.*/"
+    },
+    "textMode": "value",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   }
+  },
+  {
+   "id": 2,
+   "type": "gauge",
+   "title": "Konfidenz",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 7,
+    "y": 0,
+    "w": 4,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -30s) |> filter(fn: (r) => r._measurement == \"prediction\" and r._field == \"confidence\") |> group() |> sort(columns: [\"_time\"]) |> last() |> keep(columns: [\"_time\", \"_value\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1,
+     "decimals": 0,
+     "displayName": "Konfidenz",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 0.6
+       },
+       {
+        "color": "green",
+        "value": 0.8
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    },
+    "showThresholdLabels": false,
+    "showThresholdMarkers": true
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Aktives Modell",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 11,
+    "y": 0,
+    "w": 5,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"active_model\" and r._field == \"model\") |> last() |> keep(columns: [\"_time\", \"_value\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "raw": {
+         "text": "Rohdaten",
+         "color": "orange",
+         "index": 0
+        },
+        "light": {
+         "text": "leicht gefiltert",
+         "color": "blue",
+         "index": 1
+        },
+        "strong": {
+         "text": "stark gefiltert",
+         "color": "purple",
+         "index": 2
+        },
+        "transfer": {
+         "text": "Transfer Learning",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "displayName": "Modell",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/.*/"
+    },
+    "textMode": "value",
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Latenz (Filter + Merkmale + Inferenz)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 4,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1m) |> filter(fn: (r) => r._measurement == \"prediction\" and r._field == \"latency_ms\") |> group() |> mean() |> keep(columns: [\"_value\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "decimals": 1,
+     "displayName": "Latenz",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 100
+       },
+       {
+        "color": "red",
+        "value": 250
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    },
+    "textMode": "value",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "ESP32",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 0,
+    "w": 4,
+    "h": 5
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"esp_status\" and r._field == \"online\") |> last() |> keep(columns: [\"_time\", \"_value\", \"device\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "online",
+         "color": "green"
+        },
+        "0": {
+         "text": "offline",
+         "color": "red"
+        }
+       }
+      }
+     ],
+     "displayName": "${__field.labels.device}"
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    },
+    "textMode": "value",
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   }
+  },
+  {
+   "id": 6,
+   "type": "text",
+   "title": "Modell waehlen (alternativ: SenseHat-Joystick links/rechts)",
+   "datasource": null,
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 24,
+    "h": 3
+   },
+   "targets": [],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "### Aktives Modell: &nbsp; [Rohdaten](http://${pihost}:8000/model/raw) &nbsp;|&nbsp; [leicht gefiltert](http://${pihost}:8000/model/light) &nbsp;|&nbsp; [stark gefiltert](http://${pihost}:8000/model/strong) &nbsp;|&nbsp; [Transfer Learning](http://${pihost}:8000/model/transfer) &nbsp;&nbsp; <small>([Status](http://${pihost}:8000/))</small>"
+   }
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "Pegelverlauf beider Mikrofone (dBFS, DC entfernt)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 16,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"level\" and r._field =~ /^(rms|peak)_/) |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false) |> keep(columns: [\"_time\", \"_value\", \"_field\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "unit": "dB",
+     "min": -96,
+     "max": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "peak.*"
+      },
+      "properties": [
+       {
+        "id": "custom.lineStyle",
+        "value": {
+         "fill": "dash",
+         "dash": [
+          4,
+          4
+         ]
+        }
+       },
+       {
+        "id": "custom.fillOpacity",
+        "value": 0
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   }
+  },
+  {
+   "id": 8,
+   "type": "stat",
+   "title": "Messbedingungen (SenseHat)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 8,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -10m) |> filter(fn: (r) => r._measurement == \"env\") |> last() |> keep(columns: [\"_time\", \"_value\", \"_field\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "temperature"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "displayName",
+        "value": "Temperatur"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "humidity"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "humidity"
+       },
+       {
+        "id": "displayName",
+        "value": "Luftfeuchte"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "pressure"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "pressurehpa"
+       },
+       {
+        "id": "displayName",
+        "value": "Luftdruck"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "cpu_temp"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "displayName",
+        "value": "CPU (Pi)"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    },
+    "textMode": "value_and_name",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "horizontal",
+    "showPercentChange": false,
+    "wideLayout": true
+   }
+  },
+  {
+   "id": 9,
+   "type": "state-timeline",
+   "title": "Erkannte Klassen (Verlauf)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 16,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"prediction\" and r._field == \"class\") |> group() |> sort(columns: [\"_time\"]) |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false) |> keep(columns: [\"_time\", \"_value\"]) |> rename(columns: {_value: \"Klasse\"})"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "fillOpacity": 80,
+      "lineWidth": 0
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "showValue": "auto",
+    "mergeValues": true,
+    "rowHeight": 0.8,
+    "alignValue": "left",
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    }
+   }
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "Wahrscheinlichkeit je Klasse",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 16,
+    "w": 8,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "import \"strings\"\nfrom(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"prediction\" and r._field =~ /^p_/) |> group(columns: [\"_field\"]) |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false) |> map(fn: (r) => ({r with _field: strings.trimPrefix(v: r._field, prefix: \"p_\")})) |> keep(columns: [\"_time\", \"_value\", \"_field\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 11,
+   "type": "row",
+   "title": "Modellvergleich (python -m robustear.evaluate)",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 22,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 12,
+   "type": "barchart",
+   "title": "Accuracy und Macro-F1 (Testdaten, ohne Stoerung)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 8,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"model_eval\" and r.snr == \"clean\" and (r._field == \"accuracy\" or r._field == \"f1\")) |> last() |> group() |> pivot(rowKey: [\"model\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> keep(columns: [\"model\", \"accuracy\", \"f1\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "max": 1,
+     "decimals": 2,
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "raw": {
+         "text": "Rohdaten",
+         "color": "orange",
+         "index": 0
+        },
+        "light": {
+         "text": "leicht gefiltert",
+         "color": "blue",
+         "index": 1
+        },
+        "strong": {
+         "text": "stark gefiltert",
+         "color": "purple",
+         "index": 2
+        },
+        "transfer": {
+         "text": "Transfer Learning",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "auto",
+    "showValue": "always",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "xTickLabelRotation": 0,
+    "stacking": "none",
+    "fullHighlight": false,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "xField": "model"
+   }
+  },
+  {
+   "id": 13,
+   "type": "barchart",
+   "title": "Robustheit: Accuracy bei Stoergeraeuschen (SNR)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 23,
+    "w": 10,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"model_eval\" and r._field == \"accuracy\") |> last() |> group() |> pivot(rowKey: [\"snr\"], columnKey: [\"model\"], valueColumn: \"_value\") |> sort(columns: [\"snr\"], desc: true) |> keep(columns: [\"snr\", \"raw\", \"light\", \"strong\", \"transfer\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "max": 1,
+     "decimals": 2,
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "raw"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Rohdaten"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "light"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "leicht gefiltert"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "strong"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "stark gefiltert"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "transfer"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Transfer Learning"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "orientation": "auto",
+    "showValue": "always",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "xTickLabelRotation": 0,
+    "stacking": "none",
+    "fullHighlight": false,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "xField": "snr"
+   }
+  },
+  {
+   "id": 14,
+   "type": "barchart",
+   "title": "Latenz pro 1-s-Fenster auf dem Pi",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 23,
+    "w": 6,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"model_eval\" and r.snr == \"clean\" and r._field == \"latency_ms\") |> last() |> group() |> keep(columns: [\"model\", \"_value\"]) |> rename(columns: {_value: \"Latenz\"})"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "decimals": 1,
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "raw": {
+         "text": "Rohdaten",
+         "color": "orange",
+         "index": 0
+        },
+        "light": {
+         "text": "leicht gefiltert",
+         "color": "blue",
+         "index": 1
+        },
+        "strong": {
+         "text": "stark gefiltert",
+         "color": "purple",
+         "index": 2
+        },
+        "transfer": {
+         "text": "Transfer Learning",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "orange"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "auto",
+    "showValue": "always",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "xTickLabelRotation": 0,
+    "stacking": "none",
+    "fullHighlight": false,
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "xField": "model"
+   }
+  },
+  {
+   "id": 15,
+   "type": "table",
+   "title": "Ergebnisuebersicht",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 24,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"model_eval\" and r.snr == \"clean\") |> last() |> group() |> pivot(rowKey: [\"model\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> keep(columns: [\"model\", \"accuracy\", \"f1\", \"robustness\", \"latency_ms\", \"n_test\", \"_time\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "raw": {
+         "text": "Rohdaten",
+         "color": "orange",
+         "index": 0
+        },
+        "light": {
+         "text": "leicht gefiltert",
+         "color": "blue",
+         "index": 1
+        },
+        "strong": {
+         "text": "stark gefiltert",
+         "color": "purple",
+         "index": 2
+        },
+        "transfer": {
+         "text": "Transfer Learning",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "custom": {
+      "align": "center"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "model"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Modell"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "accuracy"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Accuracy"
+       },
+       {
+        "id": "decimals",
+        "value": 3
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "f1"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Macro-F1"
+       },
+       {
+        "id": "decimals",
+        "value": 3
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "robustness"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Robustheit (Acc. 20..0 dB)"
+       },
+       {
+        "id": "decimals",
+        "value": 3
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "latency_ms"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Latenz [ms]"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "n_test"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Testfenster"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "_time"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "evaluiert am"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   }
+  },
+  {
+   "id": 16,
+   "type": "row",
+   "title": "Lernkurve: wie viele Aufnahmen braucht es? (python -m robustear.lernkurve)",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 38,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 17,
+   "type": "barchart",
+   "title": "Accuracy (Testdaten) je Anzahl Aufnahmen pro Klasse",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 39,
+    "w": 12,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"learning_curve\" and r._field == \"accuracy\") |> last() |> group() |> pivot(rowKey: [\"n_clips\"], columnKey: [\"model\"], valueColumn: \"_value\") |> sort(columns: [\"n_clips\"]) |> keep(columns: [\"n_clips\", \"raw\", \"light\", \"strong\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "max": 1,
+     "decimals": 2,
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "raw"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Rohdaten"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "light"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "leicht gefiltert"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "strong"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "stark gefiltert"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "transfer"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Transfer Learning"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "orientation": "auto",
+    "showValue": "always",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "xTickLabelRotation": 0,
+    "stacking": "none",
+    "fullHighlight": false,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "xField": "n_clips"
+   }
+  },
+  {
+   "id": 18,
+   "type": "barchart",
+   "title": "Accuracy bei 10 dB Stoergeraeusch je Anzahl Aufnahmen pro Klasse",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 39,
+    "w": 12,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"learning_curve\" and r._field == \"acc_10db\") |> last() |> group() |> pivot(rowKey: [\"n_clips\"], columnKey: [\"model\"], valueColumn: \"_value\") |> sort(columns: [\"n_clips\"]) |> keep(columns: [\"n_clips\", \"raw\", \"light\", \"strong\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "max": 1,
+     "decimals": 2,
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "raw"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Rohdaten"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "light"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "leicht gefiltert"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "strong"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "stark gefiltert"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "transfer"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Transfer Learning"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "orientation": "auto",
+    "showValue": "always",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "xTickLabelRotation": 0,
+    "stacking": "none",
+    "fullHighlight": false,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "xField": "n_clips"
+   }
+  },
+  {
+   "id": 19,
+   "type": "row",
+   "title": "System",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 48,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 20,
+   "type": "timeseries",
+   "title": "Uebertragung ESP32 -> Pi (Bloecke/s, verloren/s)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 49,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"stream\" and (r._field == \"blocks\" or r._field == \"lost\")) |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false) |> keep(columns: [\"_time\", \"_value\", \"_field\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "lost"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       },
+       {
+        "id": "displayName",
+        "value": "verloren"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "blocks"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "empfangen"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 21,
+   "type": "timeseries",
+   "title": "Latenz live (ms)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 49,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"prediction\" and r._field =~ /_ms$/) |> group(columns: [\"_field\"]) |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false) |> keep(columns: [\"_time\", \"_value\", \"_field\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 22,
+   "type": "timeseries",
+   "title": "Messbedingungen (Verlauf)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 49,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"env\" and (r._field == \"temperature\" or r._field == \"humidity\")) |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false) |> keep(columns: [\"_time\", \"_value\", \"_field\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "temperature"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "displayName",
+        "value": "Temperatur"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "humidity"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "humidity"
+       },
+       {
+        "id": "displayName",
+        "value": "Luftfeuchte"
+       },
+       {
+        "id": "custom.axisPlacement",
+        "value": "right"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  }
+ ]
+}

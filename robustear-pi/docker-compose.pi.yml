@@ -1,0 +1,69 @@
+# RobustEar - Variante fuer einen BESTEHENDEN Stack (Mosquitto, InfluxDB, Grafana laufen schon)
+# Startet nur die neuen Dienste. Sie laufen im Host-Netz und erreichen die
+# bestehenden Container ueber die veroeffentlichten Ports (localhost:1883 / :8086).
+#
+#   docker compose -f docker-compose.pi.yml up -d --build
+#   docker compose -f docker-compose.pi.yml --profile train run --rm trainer python -m robustear.train --variant all
+name: robustear-app
+
+x-app-env: &app-env
+  TZ: ${TZ:-Europe/Zurich}
+  MQTT_HOST: localhost
+  MQTT_PORT: "1883"
+  MQTT_USER: ${MQTT_USER:-}
+  MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+  INFLUX_URL: http://localhost:8086
+  INFLUX_TOKEN: ${INFLUX_TOKEN}
+  INFLUX_ORG: ${INFLUX_ORG}
+  INFLUX_BUCKET: ${INFLUX_BUCKET}
+  DEFAULT_MODEL: ${DEFAULT_MODEL:-light}
+  LIVE_HOP_S: ${LIVE_HOP_S:-0.25}
+  CHANNEL_MODE: ${CHANNEL_MODE:-mean}
+  CONF_THRESHOLD: ${CONF_THRESHOLD:-0.6}
+
+x-app-volumes: &app-volumes
+  - ./data:/data
+  - ./models:/models
+  - ./results:/results
+  - ./config:/config:ro
+
+services:
+  bridge:
+    build: ./ml
+    image: robustear/app:latest
+    container_name: robustear-bridge2
+    restart: unless-stopped
+    network_mode: host
+    command: ["python", "-m", "robustear.bridge"]
+    environment: *app-env
+
+  ml:
+    build: ./ml
+    image: robustear/app:latest
+    container_name: robustear-ml
+    restart: unless-stopped
+    network_mode: host            # HTTP-API direkt auf Port 8000 des Pi
+    command: ["python", "-m", "robustear.live"]
+    environment: *app-env
+    volumes: *app-volumes
+
+  sensehat:
+    build: ./ml
+    image: robustear/app:latest
+    container_name: robustear-sensehat
+    restart: unless-stopped
+    network_mode: host
+    privileged: true
+    command: ["python", "-m", "robustear.sensehat"]
+    environment: *app-env
+    volumes: *app-volumes
+
+  trainer:
+    build:
+      context: ./ml
+      dockerfile: Dockerfile.train
+    image: robustear/trainer:latest
+    profiles: ["train"]
+    network_mode: host
+    environment: *app-env
+    volumes: *app-volumes

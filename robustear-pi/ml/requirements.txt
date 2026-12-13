@@ -1,0 +1,6 @@
+numpy>=1.26,<3
+scipy>=1.11
+paho-mqtt>=2.0,<3
+influxdb-client>=1.40
+smbus2>=0.4
+ai-edge-litert==1.4.0
