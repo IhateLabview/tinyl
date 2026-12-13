@@ -21,6 +21,7 @@ Nur die Wiedergabe ueber Lautsprecher entfernt den DC-Anteil und verstaerkt.
 
 import argparse
 import base64
+import json
 import os
 import queue
 import struct
@@ -256,6 +257,152 @@ def cmd_live(a):
                   f"doppelt {dups}, ungueltig {bad}")
 
 
+# ------------------------------------------------------------------ record
+def open_audio_stream(a):
+    """Verbindet mit MQTT und liefert (client, queue) mit (seq, frames, rate, stereo_int16)."""
+    import paho.mqtt.client as mqtt
+
+    q: queue.Queue = queue.Queue(maxsize=400)
+    topic = f"{a.base}/{a.device}/audio"
+
+    def on_connect(c, u, flags, rc, props=None):
+        if rc.is_failure:
+            print(f"MQTT Verbindung abgelehnt: {rc}")
+            return
+        c.subscribe(topic, qos=1)
+
+    def on_message(c, u, msg):
+        p = msg.payload
+        if len(p) < HDR.size:
+            return
+        magic, seq, ts, r, nch, bits, frames = HDR.unpack_from(p)
+        pcm = np.frombuffer(p, dtype="<i2", offset=HDR.size)
+        if magic != b"REA1" or bits != 16 or nch != 2 or len(pcm) != frames * 2:
+            return
+        try:
+            q.put_nowait((seq, frames, r, pcm.reshape(-1, 2)))
+        except queue.Full:
+            pass
+
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"robustear-rec-{os.getpid()}")
+    if a.user:
+        client.username_pw_set(a.user, a.password)
+    client.on_connect = on_connect
+    client.on_message = on_message
+    client.connect(a.host, a.port, keepalive=30)
+    client.loop_start()
+    return client, q
+
+
+def level_bar(db, width=20):
+    n = int(np.clip((db + 90) / 90 * width, 0, width))
+    return "#" * n + "." * (width - n)
+
+
+def cmd_record(a):
+    """Nimmt N Minuten mit einem Label auf: data/raw/<label>/<label>_<zeit>.wav + .json"""
+    label = a.label.strip().lower().replace(" ", "_")
+    out_dir = Path(a.data) / "raw" / label
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    wav_path = out_dir / f"{label}_{stamp}.wav"
+
+    client, q = open_audio_stream(a)
+    print(f"Verbinde mit {a.host}:{a.port}, warte auf Audio von '{a.device}' ...")
+    try:
+        seq, frames, rate, stereo = q.get(timeout=10)
+    except queue.Empty:
+        client.loop_stop()
+        sys.exit("Keine Audiodaten erhalten (laeuft der ESP32? stimmt --device / --host?)")
+
+    total = int(a.minuten * 60 * rate)
+    print(f"\nLabel: {label}   Dauer: {a.minuten:g} min   -> {wav_path}")
+    for i in range(a.countdown, 0, -1):
+        print(f"\r  Start in {i} ...  ", end="", flush=True)
+        time.sleep(1)
+    while not q.empty():  # alles vor dem Start verwerfen
+        q.get_nowait()
+    print(f"\r  >>> LOS! Jetzt '{label}' machen. (Strg+C beendet vorzeitig)\n")
+
+    wav = wave.open(str(wav_path), "wb")
+    wav.setnchannels(2)
+    wav.setsampwidth(2)
+    wav.setframerate(rate)
+
+    written = lost = dups = 0
+    gaps = []  # [start_frame, n_frames] mit Stille gefuellt
+    last_seq = None
+    sumsq = np.zeros(2)
+    nz = np.zeros(2, dtype=np.int64)
+    win = []
+    t_print = time.time()
+    t_start_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        while written < total:
+            try:
+                seq, frames, r, stereo = q.get(timeout=2.0)
+            except queue.Empty:
+                print("\r  !! keine Daten seit 2 s (WLAN/MQTT?)                       ", end="")
+                continue
+            if last_seq is not None and last_seq - 100 < seq <= last_seq:
+                dups += 1
+                continue
+            if last_seq is not None and seq > last_seq + 1:
+                missing = min((seq - last_seq - 1) * frames, total - written)
+                gaps.append([written, missing])
+                wav.writeframes(bytes(missing * 4))
+                written += missing
+                lost += seq - last_seq - 1
+            last_seq = seq
+            n = min(len(stereo), total - written)
+            chunk = stereo[:n]
+            wav.writeframes(chunk.astype("<i2").tobytes())
+            written += n
+            nz += np.count_nonzero(chunk, axis=0)
+            win.append(chunk)
+
+            if time.time() - t_print >= 1.0 and win:
+                w = np.concatenate(win).astype(np.float64)
+                win.clear()
+                w -= w.mean(axis=0)
+                rms = np.sqrt(np.mean(w**2, axis=0))
+                sumsq += np.sum(w**2, axis=0)
+                rest = (total - written) / rate
+                l_db, r_db = dbfs(rms[0]), dbfs(rms[1])
+                print(
+                    f"\r  noch {int(rest // 60):02d}:{int(rest % 60):02d}  "
+                    f"L {l_db:6.1f} dBFS [{level_bar(l_db)}]  R {r_db:6.1f} dBFS [{level_bar(r_db)}]  "
+                    f"verloren={lost}   ",
+                    end="",
+                )
+                t_print = time.time()
+    except KeyboardInterrupt:
+        print("\n  vorzeitig beendet.")
+    finally:
+        wav.close()
+        client.loop_stop()
+        client.disconnect()
+
+    dead = [ch for i, ch in enumerate("LR") if nz[i] == 0]
+    meta = {
+        "label": label,
+        "file": wav_path.name,
+        "start_utc": t_start_utc,
+        "duration_s": round(written / rate, 2),
+        "sample_rate": rate,
+        "channels": 2,
+        "device": a.device,
+        "lost_blocks": lost,
+        "duplicate_blocks": dups,
+        "gaps": gaps,
+        "dead_channels": dead,
+        "note": a.notiz or "",
+    }
+    wav_path.with_suffix(".json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\n  FERTIG: {written / rate:.1f} s gespeichert in {wav_path}")
+    print(f"  verlorene Bloecke: {lost}" + (f"   tote Kanaele: {', '.join(dead)} (werden beim Training ignoriert)" if dead else ""))
+
+
 # ------------------------------------------------------------------ fetch
 def cmd_fetch(a):
     from influxdb_client import InfluxDBClient
@@ -377,6 +524,18 @@ def main():
     pl.add_argument("--gain", type=float, default=20.0, help="Wiedergabe-Verstaerkung in dB (Standard 20)")
     pl.add_argument("--seconds", type=float, default=0, help="nach N Sekunden beenden")
     pl.set_defaults(func=cmd_live)
+
+    pr = sub.add_parser("record", help="Trainingsdaten mit Label aufnehmen")
+    pr.add_argument("--label", required=True, help="z. B. pfeifen, schluessel, klatschen, hintergrund")
+    pr.add_argument("--minuten", type=float, default=5.0, help="Aufnahmedauer (Standard 5)")
+    pr.add_argument("--countdown", type=int, default=5, help="Sekunden bis zum Start")
+    pr.add_argument("--notiz", default="", help="z. B. 'Wohnzimmer, 1 m Abstand'")
+    pr.add_argument("--data", default=str(Path(__file__).resolve().parent.parent / "data"), help="Datenordner")
+    pr.add_argument("--host", default=env("RE_MQTT_HOST", "localhost"))
+    pr.add_argument("--port", type=int, default=int(env("RE_MQTT_PORT", "1883")))
+    pr.add_argument("--user", default=env("RE_MQTT_USER"))
+    pr.add_argument("--password", default=env("RE_MQTT_PASS"))
+    pr.set_defaults(func=cmd_record)
 
     pf = sub.add_parser("fetch", help="Zeitraum aus InfluxDB als WAV holen")
     pf.add_argument("--influx-url", default=env("RE_INFLUX_URL", "http://localhost:8086"))

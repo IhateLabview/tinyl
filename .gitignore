@@ -80,3 +80,7 @@ Desktop.ini
 # Zugangsdaten (Pi-Bridge und PC-Werkzeug)
 .env
 *.wav
+
+# Trainingsdaten und Modelle (gross, bleiben lokal)
+data/
+ml/runs/
