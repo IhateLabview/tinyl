@@ -17,12 +17,18 @@
  *   robustear/<id>/level   JSON:   RMS/Peak pro Kanal in dBFS (~4 Hz, fuer Grafana)
  *   robustear/<id>/status  JSON:   online/offline (retained, Last Will)
  *
+ * Digitale Verstaerkung (GAIN_SHIFT): Der INMP441 liefert 24 Bit. Statt nur die
+ * obersten 16 Bit zu nehmen (>>16, sehr leise), wird weniger weit geschoben
+ * und auf 16 Bit begrenzt. 16 = 0 dB, 14 = +12 dB, 13 = +18 dB, 12 = +24 dB.
+ * Uebersteuerte Samples werden gezaehlt ("clip=" im Serial-Monitor).
+ *
  * Bewusst KEIN Filter auf dem ESP32: die Daten sind "roh" (inkl. DC-Offset),
  * damit auf dem Pi alle Varianten (roh / leicht / stark gefiltert) aus
  * denselben Daten erzeugt werden koennen.
  */
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -48,6 +54,11 @@ static const char *TAG = "robustear";
 #define NUM_CHANNELS    2
 #define POOL_BLOCKS     8                 /* Puffer zwischen I2S und MQTT */
 #define LEVEL_EVERY_N   4                 /* Pegel-JSON jede N-te Nachricht */
+#ifdef CONFIG_RE_GAIN_SHIFT
+#define GAIN_SHIFT      CONFIG_RE_GAIN_SHIFT
+#else
+#define GAIN_SHIFT      13                /* +18 dB gegenueber >>16 (Original) */
+#endif
 
 #define RE_STR2(x) #x
 #define RE_STR(x)  RE_STR2(x)
@@ -84,6 +95,7 @@ static EventGroupHandle_t       s_events;
 #define MQTT_UP_BIT  BIT1
 
 static volatile uint32_t s_dropped;    /* verworfen, weil Netzwerk zu langsam */
+static volatile uint32_t s_clipped;    /* uebersteuerte Samples (Verstaerkung zu hoch) */
 static uint32_t s_sent;                /* erfolgreich an MQTT uebergeben */
 static uint32_t s_pub_fail;            /* publish fehlgeschlagen / nicht verbunden */
 static uint32_t s_outbox_full;         /* QoS 1: Outbox voll, Block verworfen */
@@ -233,8 +245,9 @@ static void i2s_init(void)
 
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_rx, &std_cfg));
     ESP_ERROR_CHECK(i2s_channel_enable(s_rx));
-    ESP_LOGI(TAG, "I2S gestartet: %d Hz, BCLK=%d WS=%d DIN=%d",
-             SAMPLE_RATE, CONFIG_RE_GPIO_BCLK, CONFIG_RE_GPIO_WS, CONFIG_RE_GPIO_DIN);
+    ESP_LOGI(TAG, "I2S gestartet: %d Hz, BCLK=%d WS=%d DIN=%d, Verstaerkung +%d dB (Shift %d)",
+             SAMPLE_RATE, CONFIG_RE_GPIO_BCLK, CONFIG_RE_GPIO_WS, CONFIG_RE_GPIO_DIN,
+             (16 - GAIN_SHIFT) * 6, GAIN_SHIFT);
 }
 
 /* Selbsttest: prueft die rohen 32-Bit-I2S-Worte eines Blocks pro Kanal.
@@ -306,10 +319,21 @@ static void audio_task(void *arg)
             continue;
         }
 
-        /* 24-Bit-Wert steht MSB-aligned im 32-Bit-Wort -> obere 16 Bit nehmen */
+        /* 24-Bit-Wert steht MSB-aligned im 32-Bit-Wort -> um GAIN_SHIFT schieben
+         * (16 = obere 16 Bit, kleiner = lauter) und auf int16 begrenzen */
+        uint32_t clip = 0;
         for (int i = 0; i < FRAMES_PER_MSG * NUM_CHANNELS; i++) {
-            blk->pcm[i] = (int16_t)(raw[i] >> 16);
+            int32_t v = raw[i] >> GAIN_SHIFT;
+            if (v > INT16_MAX) {
+                v = INT16_MAX;
+                clip++;
+            } else if (v < INT16_MIN) {
+                v = INT16_MIN;
+                clip++;
+            }
+            blk->pcm[i] = (int16_t)v;
         }
+        s_clipped += clip;
 
         memcpy(blk->hdr.magic, "REA1", 4);
         blk->hdr.seq          = seq++;
@@ -389,10 +413,11 @@ static void mqtt_task(void *arg)
             if (++log_div >= 8) {
                 log_div = 0;
                 ESP_LOGI(TAG, "seq=%lu gesendet=%lu verworfen=%lu nicht_gesendet=%lu "
-                         "outbox_voll=%lu outbox=%dB  RMS L=%.1f R=%.1f dBFS  WLAN=%s MQTT=%s",
+                         "outbox_voll=%lu outbox=%dB clip=%lu  RMS L=%.1f R=%.1f dBFS  WLAN=%s MQTT=%s",
                          (unsigned long)blk->hdr.seq, (unsigned long)s_sent,
                          (unsigned long)s_dropped, (unsigned long)s_pub_fail,
                          (unsigned long)s_outbox_full, esp_mqtt_client_get_outbox_size(s_mqtt),
+                         (unsigned long)s_clipped,
                          to_dbfs(sqrt(sum_l / frames_acc)), to_dbfs(sqrt(sum_r / frames_acc)),
                          (bits & WIFI_UP_BIT) ? "ok" : "--", (bits & MQTT_UP_BIT) ? "ok" : "--");
             }
