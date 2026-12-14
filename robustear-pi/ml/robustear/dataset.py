@@ -74,13 +74,18 @@ def make_split(data_dir=C.DATA_DIR, test_frac=0.2, val_frac=0.15, seed=42, force
     rng = random.Random(seed)
     split = {"labels": labels, "train": [], "val": [], "test": [], "seed": seed}
     for lab in labels:
-        cl = [c for c, l in clips if l == lab]
-        rng.shuffle(cl)
-        n_test = max(1, round(len(cl) * test_frac)) if len(cl) >= 3 else 0
-        n_val = max(1, round(len(cl) * val_frac)) if len(cl) >= 5 else 0
-        split["test"] += cl[:n_test]
-        split["val"] += cl[n_test:n_test + n_val]
-        split["train"] += cl[n_test + n_val:]
+        # nach Ereignis gruppieren: gleichzeitige Aufnahmen mehrerer ESP32 bleiben zusammen
+        groups = {}
+        for c, l in clips:
+            if l == lab:
+                groups.setdefault(event_of(c), []).append(c)
+        ev = sorted(groups)
+        rng.shuffle(ev)
+        n_test = max(1, round(len(ev) * test_frac)) if len(ev) >= 3 else 0
+        n_val = max(1, round(len(ev) * val_frac)) if len(ev) >= 5 else 0
+        for part, sel in (("test", ev[:n_test]), ("val", ev[n_test:n_test + n_val]),
+                          ("train", ev[n_test + n_val:])):
+            split[part] += [c for e in sel for c in groups[e]]
     with open(path, "w", encoding="utf-8") as f:
         json.dump(split, f, indent=1)
     print(f"split.json erstellt: {len(split['train'])} train / {len(split['val'])} val / "
@@ -88,9 +93,20 @@ def make_split(data_dir=C.DATA_DIR, test_frac=0.2, val_frac=0.15, seed=42, force
     return split
 
 
+DEVICE_SEP = "__"   # <label>_<zeit>_<nr>__<geraet>.wav = Aufnahme eines Geraets bei mehreren ESP32
+
+
+def event_of(relpath):
+    """Aufnahme-Ereignis ohne Geraeteteil: gleichzeitige Aufnahmen mehrerer ESP32 -> gleicher Schluessel."""
+    rp = relpath.replace(os.sep, "/")
+    stem, ext = os.path.splitext(rp)
+    return stem.split(DEVICE_SEP)[0] + ext
+
+
 def _part_of(relpath, test_frac, val_frac, seed):
-    """Feste Zuteilung einer Aufnahme ueber einen Hash des Dateinamens (reproduzierbar)."""
-    h = zlib.crc32(f"{seed}:{relpath.replace(os.sep, '/')}".encode()) / 2**32
+    """Feste Zuteilung einer Aufnahme ueber einen Hash des Ereignisses (reproduzierbar).
+    Alle Geraete eines Ereignisses landen im selben Teil (kein Datenleck zwischen train und test)."""
+    h = zlib.crc32(f"{seed}:{event_of(relpath)}".encode()) / 2**32
     return "test" if h < test_frac else "val" if h < test_frac + val_frac else "train"
 
 

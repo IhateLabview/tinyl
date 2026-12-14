@@ -35,10 +35,14 @@ def nested_clip_subsets(train_clips, labels, sizes, seed):
     rng = np.random.default_rng(1000 + seed)
     out = {n: set() for n in sizes}
     for lab in labels:
-        cl = sorted(c for c in train_clips if D.label_of(c) == lab)
-        order = [cl[i] for i in rng.permutation(len(cl))]
+        groups = {}
+        for c in train_clips:
+            if D.label_of(c) == lab:
+                groups.setdefault(D.event_of(c), []).append(c)   # mehrere ESP32 = ein Ereignis
+        ev = sorted(groups)
+        order = [ev[i] for i in rng.permutation(len(ev))]
         for n in sizes:
-            out[n].update(order[:n])
+            out[n].update(c for e in order[:n] for c in groups[e])
     return out
 
 
@@ -62,7 +66,7 @@ def run(a):
     labels = split["labels"]
     if not split["test"]:
         raise SystemExit("Keine Testdaten - mindestens 3 Aufnahmen pro Klasse noetig.")
-    per_class = {lab: sum(D.label_of(c) == lab for c in split["train"]) for lab in labels}
+    per_class = {lab: len({D.event_of(c) for c in split["train"] if D.label_of(c) == lab}) for lab in labels}
     n_max = max(per_class.values())
     if a.sizes:
         sizes = sorted({min(s, n_max) for s in a.sizes} | {n_max})

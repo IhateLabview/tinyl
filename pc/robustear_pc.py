@@ -1,12 +1,18 @@
 """
 RobustEar PC-Werkzeug: Audio vom ESP32 mithoeren, aufnehmen, aus InfluxDB holen und pruefen.
 
+  monitor  Live-Fenster: Wellenform L/R, Pegel, Spektrogramm, erkannte Klasse + Wiedergabe
+  geraete  alle ESP32 (Geraete-IDs) im MQTT finden
   live     MQTT live abhoeren (Lautsprecher) + Pegel/Luecken/Korrelation anzeigen,
            optional gleichzeitig als WAV speichern (--record)
   fetch    Rohaudio eines Zeitraums aus InfluxDB holen und als WAV speichern
   analyze  WAV-Datei pruefen (DC-Offset, Pegel, Clipping, L/R-Korrelation, Spektrum)
 
 Beispiele:
+  python robustear_pc.py geraete
+  python robustear_pc.py monitor                      # Geraet aus pc/.env (RE_DEVICE)
+  python robustear_pc.py --device auto monitor        # Geraet suchen, bei mehreren nachfragen
+  python robustear_pc.py --device esp32s3-02 monitor --channel L
   python robustear_pc.py live --host 192.168.1.55
   python robustear_pc.py live --host 192.168.1.55 --record test.wav --no-play
   python robustear_pc.py fetch --start -5m --out letzte5min.wav
@@ -255,6 +261,294 @@ def cmd_live(a):
         if total:
             print(f"Empfangen {blocks} Bloecke, verloren {lost} ({100 * lost / total:.1f} %), "
                   f"doppelt {dups}, ungueltig {bad}")
+
+
+# ------------------------------------------------------------------ Geraete finden
+def mqtt_client(a, name):
+    import paho.mqtt.client as mqtt
+
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"robustear-{name}-{os.getpid()}")
+    if a.user:
+        c.username_pw_set(a.user, a.password)
+    return c
+
+
+def discover_devices(a, seconds=3.0):
+    """Sucht ESP32 ueber MQTT: retained status + aktive Audio-Streams. -> {id: info}"""
+    devs = {}
+
+    def on_connect(c, u, flags, rc, props=None):
+        c.subscribe(f"{a.base}/+/status", qos=1)
+        c.subscribe(f"{a.base}/+/audio", qos=0)
+
+    def on_message(c, u, msg):
+        parts = msg.topic.split("/")
+        if len(parts) != 3 or parts[1] in ("ml", "pi", "control"):
+            return
+        d = devs.setdefault(parts[1], {"state": "?", "audio": 0, "rate": None})
+        if parts[2] == "status":
+            try:
+                d["state"] = json.loads(msg.payload).get("state", "?")
+            except ValueError:
+                pass
+        elif parts[2] == "audio" and len(msg.payload) >= HDR.size:
+            d["audio"] += 1
+            d["rate"] = HDR.unpack_from(msg.payload)[3]
+
+    c = mqtt_client(a, "scan")
+    c.on_connect, c.on_message = on_connect, on_message
+    c.connect(a.host, a.port, keepalive=30)
+    c.loop_start()
+    time.sleep(seconds)
+    c.loop_stop()
+    c.disconnect()
+    return devs
+
+
+def print_devices(devs):
+    if not devs:
+        print("Keine Geraete gefunden (laeuft der ESP32? stimmt --host?)")
+        return
+    print(f"{'Nr':<4}{'Geraete-ID':<20}{'Status':<10}{'Audio':<18}")
+    for i, (dev, d) in enumerate(sorted(devs.items()), 1):
+        audio = f"{d['audio']} Bloecke, {d['rate']} Hz" if d["audio"] else "kein Audio"
+        print(f"{i:<4}{dev:<20}{d['state']:<10}{audio:<18}")
+
+
+def cmd_devices(a):
+    print(f"Suche Geraete auf {a.host}:{a.port} ...")
+    print_devices(discover_devices(a))
+
+
+def choose_device(a):
+    """--device fest -> diese ID. Sonst: das eine aktive Geraet, bei mehreren nachfragen."""
+    if a.device not in ("+", "auto", ""):
+        return a.device
+    devs = discover_devices(a)
+    active = sorted(d for d, v in devs.items() if v["audio"])
+    if len(active) == 1:
+        print(f"Gefunden: '{active[0]}'")
+        return active[0]
+    print_devices(devs)
+    if not devs:
+        sys.exit(1)
+    names = sorted(devs)
+    while True:
+        s = input("Welches Geraet? Nr oder ID: ").strip()
+        if s.isdigit() and 1 <= int(s) <= len(names):
+            return names[int(s) - 1]
+        if s in devs:
+            return s
+
+
+# ------------------------------------------------------------------ monitor (Live-Fenster)
+def cmd_monitor(a):
+    """Live-Fenster: Wellenform L/R, Pegel, Spektrogramm, erkannte Klasse + Wiedergabe."""
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import FuncAnimation
+
+    dev = choose_device(a)
+    base = f"{a.base}/{dev}"
+    lock = threading.Lock()
+    S = {"rate": None, "ring": np.zeros((0, 2), np.int16), "new": [], "seq": None, "blocks": 0, "lost": 0,
+         "dups": 0, "clip": [0, 0], "pred": None, "status": "?", "t_last": 0.0, "player": None}
+    keep_s = max(a.window, 1.0)
+
+    def on_connect(c, u, flags, rc, props=None):
+        c.subscribe(f"{base}/audio", qos=1)
+        c.subscribe(f"{base}/status", qos=1)
+        c.subscribe(f"{base}/prediction", qos=0)
+
+    def on_message(c, u, msg):
+        t = msg.topic.rsplit("/", 1)[-1]
+        if t == "status":
+            try:
+                S["status"] = json.loads(msg.payload).get("state", "?")
+            except ValueError:
+                pass
+            return
+        if t == "prediction":
+            try:
+                S["pred"] = (time.time(), json.loads(msg.payload))
+            except ValueError:
+                pass
+            return
+        p = msg.payload
+        if len(p) < HDR.size:
+            return
+        magic, seq, ts, r, nch, bits, frames = HDR.unpack_from(p)
+        pcm = np.frombuffer(p, dtype="<i2", offset=HDR.size)
+        if magic != b"REA1" or bits != 16 or nch != 2 or len(pcm) != frames * 2:
+            return
+        x = pcm.reshape(-1, 2)
+        with lock:
+            if S["seq"] is not None and S["seq"] - 100 < seq <= S["seq"]:
+                S["dups"] += 1
+                return
+            if S["seq"] is not None and seq > S["seq"] + 1:
+                S["lost"] += seq - S["seq"] - 1
+            S["seq"] = seq
+            S["blocks"] += 1
+            S["t_last"] = time.time()
+            if S["rate"] is None:
+                S["rate"] = r
+                if not a.no_play:
+                    S["player"] = Player(r, a.channel, a.gain)
+            S["ring"] = np.concatenate([S["ring"], x])[-int(keep_s * r):]
+            S["new"].append(x)
+            S["clip"][0] += int(np.sum(np.abs(x[:, 0].astype(np.int32)) >= 32767))
+            S["clip"][1] += int(np.sum(np.abs(x[:, 1].astype(np.int32)) >= 32767))
+        if S["player"]:
+            S["player"].push(x)
+
+    client = mqtt_client(a, "monitor")
+    client.on_connect, client.on_message = on_connect, on_message
+    client.connect(a.host, a.port, keepalive=30)
+    client.loop_start()
+
+    print(f"Warte auf Audio von '{dev}' ...")
+    t0 = time.time()
+    while S["rate"] is None:
+        if time.time() - t0 > 10:
+            client.loop_stop()
+            sys.exit(f"Kein Audio von '{dev}' (ESP32 an? Geraete anzeigen: robustear geraete)")
+        time.sleep(0.1)
+    rate = S["rate"]
+
+    # ---- Figur
+    plt.rcParams["toolbar"] = "None"
+    fig = plt.figure(figsize=(13, 8))
+    fig.canvas.manager.set_window_title(f"RobustEar live - {dev}")
+    gs = fig.add_gridspec(3, 4, height_ratios=[1, 1, 1.3], width_ratios=[6, 6, 1, 1], hspace=0.45, wspace=0.35)
+    ax_l = fig.add_subplot(gs[0, :2])
+    ax_r = fig.add_subplot(gs[1, :2], sharex=ax_l)
+    ax_m = fig.add_subplot(gs[0:2, 2:])
+    ax_s = fig.add_subplot(gs[2, :3])
+    ax_p = fig.add_subplot(gs[2, 3])
+    n_show = int(a.window * rate)
+    dec = max(1, n_show // 4000)
+    tx = np.arange(0, n_show, dec) / rate - a.window
+    ln_l, = ax_l.plot(tx, np.zeros_like(tx), lw=0.6, color="tab:blue")
+    ln_r, = ax_r.plot(tx, np.zeros_like(tx), lw=0.6, color="tab:orange")
+    for ax, name in ((ax_l, "Mikrofon 1 (L)"), (ax_r, "Mikrofon 2 (R)")):
+        ax.set_ylim(-1, 1)
+        ax.set_ylabel(name)
+        ax.grid(alpha=0.3)
+    ax_r.set_xlabel("Zeit [s]  (DC entfernt, Skala +-1 = Vollaussteuerung)")
+    txt_l = ax_l.text(0.01, 0.92, "", transform=ax_l.transAxes, va="top", fontsize=9, family="monospace")
+    txt_r = ax_r.text(0.01, 0.92, "", transform=ax_r.transAxes, va="top", fontsize=9, family="monospace")
+
+    bars = ax_m.bar([0, 1], [0, 0], color=["tab:blue", "tab:orange"], width=0.6)
+    peak_marks = ax_m.plot([-0.3, 0.3], [-96, -96], "k-", [0.7, 1.3], [-96, -96], "k-", lw=2)
+    ax_m.set_xticks([0, 1], ["L", "R"])
+    ax_m.set_ylim(-96, 0)
+    ax_m.set_ylabel("Pegel [dBFS]")
+    ax_m.axhspan(-3, 0, color="red", alpha=0.15)
+    ax_m.grid(axis="y", alpha=0.3)
+    ax_m.set_title("RMS / Peak", fontsize=9)
+
+    n_fft, hop = 512, 256
+    cols = int(a.spec_s * rate / hop)
+    spec = np.full((n_fft // 2 + 1, cols), -100.0, np.float32)
+    img = ax_s.imshow(spec, origin="lower", aspect="auto", cmap="magma", vmin=-100, vmax=-20,
+                      extent=[-a.spec_s, 0, 0, rate / 2000])
+    ax_s.set_ylabel("Frequenz [kHz]")
+    ax_s.set_xlabel("Zeit [s]")
+    ax_s.set_title("Spektrogramm (Mittel L/R, ohne tote Kanaele)", fontsize=9)
+    fig.colorbar(img, ax=ax_s, pad=0.01, label="dBFS")
+    ax_p.axis("off")
+    txt_p = ax_p.text(0.0, 1.0, "", va="top", fontsize=10, family="monospace", transform=ax_p.transAxes)
+    title = fig.suptitle("", fontsize=11)
+    hann = np.hanning(n_fft).astype(np.float32)
+    st = {"tail": np.zeros(0, np.float32), "peak": [-96.0, -96.0], "spec": spec, "ylim": [1.0, 1.0]}
+
+    def on_key(ev):
+        pl = S["player"]
+        if ev.key in ("l", "r", "b") and pl:
+            pl.channel = {"l": "L", "r": "R", "b": "both"}[ev.key]
+        elif ev.key == "m" and pl:
+            pl.gain = 0.0 if pl.gain else 10 ** (a.gain / 20)
+        elif ev.key in ("+", "up") and pl:
+            pl.gain *= 10 ** (3 / 20)
+        elif ev.key in ("-", "down") and pl:
+            pl.gain /= 10 ** (3 / 20)
+
+    fig.canvas.mpl_connect("key_press_event", on_key)
+
+    def update(_):
+        with lock:
+            ring = S["ring"].astype(np.float32)
+            new = np.concatenate(S["new"]).astype(np.float32) if S["new"] else np.zeros((0, 2), np.float32)
+            S["new"].clear()
+        if len(ring) == 0:
+            return
+        w = ring[-n_show:]
+        w = np.vstack([np.zeros((n_show - len(w), 2), np.float32), w]) if len(w) < n_show else w
+        dead = [not np.any(ring[:, c]) for c in (0, 1)]
+        for c, ln, tx_, ax in ((0, ln_l, txt_l, ax_l), (1, ln_r, txt_r, ax_r)):
+            y = w[:, c] - w[:, c].mean()
+            ln.set_ydata(y[::dec][: len(tx)] / 32768.0)
+            if not a.fixed_scale:   # automatische Skala, damit auch leise Signale sichtbar sind
+                target = min(1.0, max(0.002, 1.3 * float(np.max(np.abs(y))) / 32768.0))
+                cur = st["ylim"][c]
+                st["ylim"][c] = target if target > cur else 0.9 * cur + 0.1 * target
+                ax.set_ylim(-st["ylim"][c], st["ylim"][c])
+            last = ring[-rate // 4:, c]
+            ac = last - last.mean()
+            rms = dbfs(float(np.sqrt(np.mean(ac ** 2))))
+            pk = dbfs(float(np.max(np.abs(ac)))) if len(ac) else -96
+            st["peak"][c] = max(pk, st["peak"][c] - 1.5)
+            bars[c].set_height(rms + 96)
+            bars[c].set_y(-96)
+            peak_marks[c].set_ydata([st["peak"][c]] * 2)
+            if dead[c]:
+                tx_.set_text("KEIN SIGNAL (alles 0) - Mikrofon angeschlossen? L/R-Pin?")
+                tx_.set_color("red")
+            else:
+                tx_.set_text(f"RMS {rms:6.1f} dBFS  Peak {pk:6.1f} dBFS  DC {last.mean():7.0f}  Clip {S['clip'][c]}")
+                tx_.set_color("red" if pk > -1 else "black")
+        live = [c for c in (0, 1) if not dead[c]] or [0]
+        if len(new):
+            mono = np.concatenate([st["tail"], new[:, live].mean(axis=1) - ring[:, live].mean()])
+            n = (len(mono) - n_fft) // hop + 1
+            if n > 0:
+                fr = np.lib.stride_tricks.sliding_window_view(mono, n_fft)[::hop][:n] * hann
+                db = 20 * np.log10(np.abs(np.fft.rfft(fr, axis=1)) / (n_fft / 4 * 32768) + 1e-10)
+                st["spec"] = np.hstack([st["spec"], db.T.astype(np.float32)])[:, -cols:]
+                img.set_data(st["spec"])
+                st["tail"] = mono[n * hop:]
+            else:
+                st["tail"] = mono
+        corr = f"{correlation(w[:, 0], w[:, 1]):+.2f}" if not any(dead) else "-"
+        age = time.time() - S["t_last"]
+        pl = S["player"]
+        play = "aus" if not pl else ("stumm" if not pl.gain else f"{pl.channel}, {20 * np.log10(pl.gain):+.0f} dB")
+        title.set_text(f"{dev} [{S['status']}]  {rate} Hz  |  Bloecke {S['blocks']}  verloren {S['lost']}  "
+                       f"doppelt {S['dups']}  |  Korrelation L/R {corr}  |  Wiedergabe: {play}"
+                       + ("   ** KEINE DATEN **" if age > 2 else ""))
+        title.set_color("red" if age > 2 else "black")
+        pred = S["pred"]
+        if pred and time.time() - pred[0] < 3:
+            d = pred[1]
+            lines = [f"Modell: {d.get('model', '?')}", "", f"{d.get('class', '?').upper()}",
+                     f"{100 * d.get('confidence', 0):.0f} %", ""]
+            for lab, v in sorted(d.get("probs", {}).items(), key=lambda kv: -kv[1]):
+                lines.append(f"{lab[:11]:<11} {100 * v:3.0f}% {'#' * int(round(v * 5))}")
+            txt_p.set_text("\n".join(lines))
+        else:
+            txt_p.set_text("Erkennung:\n(keine Daten\n vom ML-Dienst)")
+
+    fig.text(0.01, 0.005, "Tasten: l / r / b = Wiedergabe links / rechts / beide,  m = stumm,  "
+             "+ / - = lauter / leiser,  Fenster schliessen = Ende", fontsize=8, color="gray")
+    anim = FuncAnimation(fig, update, interval=int(1000 / a.fps), cache_frame_data=False)  # noqa: F841
+    try:
+        plt.show()
+    finally:
+        client.loop_stop()
+        client.disconnect()
+        if S["player"]:
+            S["player"].close()
+        print(f"Empfangen {S['blocks']} Bloecke, verloren {S['lost']}, doppelt {S['dups']}")
 
 
 # ------------------------------------------------------------------ record
@@ -524,6 +818,27 @@ def main():
     pl.add_argument("--gain", type=float, default=20.0, help="Wiedergabe-Verstaerkung in dB (Standard 20)")
     pl.add_argument("--seconds", type=float, default=0, help="nach N Sekunden beenden")
     pl.set_defaults(func=cmd_live)
+
+    def mqtt_args(sp):
+        sp.add_argument("--host", default=env("RE_MQTT_HOST", "localhost"), help="IP des Raspberry Pi")
+        sp.add_argument("--port", type=int, default=int(env("RE_MQTT_PORT", "1883")))
+        sp.add_argument("--user", default=env("RE_MQTT_USER"))
+        sp.add_argument("--password", default=env("RE_MQTT_PASS"))
+
+    pm = sub.add_parser("monitor", help="Live-Fenster: Wellenform, Pegel, Spektrogramm, Erkennung + Wiedergabe")
+    mqtt_args(pm)
+    pm.add_argument("--no-play", action="store_true", help="nicht abspielen, nur anzeigen")
+    pm.add_argument("--channel", choices=["L", "R", "both"], default="both", help="Wiedergabe-Kanal")
+    pm.add_argument("--gain", type=float, default=20.0, help="Wiedergabe-Verstaerkung in dB (Standard 20)")
+    pm.add_argument("--window", type=float, default=2.0, help="angezeigte Wellenform in s")
+    pm.add_argument("--spec-s", type=float, default=6.0, help="angezeigtes Spektrogramm in s")
+    pm.add_argument("--fps", type=float, default=20.0)
+    pm.add_argument("--fixed-scale", action="store_true", help="Wellenform immer +-1 (sonst automatisch)")
+    pm.set_defaults(func=cmd_monitor)
+
+    pg = sub.add_parser("geraete", help="ESP32-Geraete und ihre IDs finden")
+    mqtt_args(pg)
+    pg.set_defaults(func=cmd_devices)
 
     pr = sub.add_parser("record", help="Trainingsdaten mit Label aufnehmen")
     pr.add_argument("--label", required=True, help="z. B. pfeifen, schluessel, klatschen, hintergrund")
