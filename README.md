@@ -4,6 +4,12 @@ Zwei INMP441-Mikrofone an einer Seeed XIAO ESP32-S3 streamen Rohaudio per MQTT
 an einen Raspberry Pi (Mosquitto, InfluxDB, Grafana in Docker). Daraus werden
 Modelle mit Rohdaten, leicht und stark gefilterten Daten trainiert und verglichen.
 
+> **Vollständige Projektdokumentation (Abgabe, Replikation, Befehle, Ergebnisse):**
+> [docs/RobustEar_Projektdokumentation.md](docs/RobustEar_Projektdokumentation.md)
+>
+> Was auf dem Raspberry Pi läuft (ML-Service, SenseHat, Bridge, Grafana), liegt in
+> [`robustear-pi/`](robustear-pi/). Die Ordner `pi/` und `ml/` sind ältere Vorversionen.
+
 ```
 ESP32-S3 ──MQTT──> Mosquitto ──> robustear-bridge ──> InfluxDB ──> Grafana
  2x INMP441          (Pi)            (Pi, Docker)        (Pi)
