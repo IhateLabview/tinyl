@@ -20,6 +20,9 @@ x-app-env: &app-env
   LIVE_HOP_S: ${LIVE_HOP_S:-0.25}
   CHANNEL_MODE: ${CHANNEL_MODE:-mean}
   CONF_THRESHOLD: ${CONF_THRESHOLD:-0.6}
+  AUDIO_STORE: ${AUDIO_STORE:-events}
+  AUDIO_RETENTION_DAYS: ${AUDIO_RETENTION_DAYS:-7}
+  AUDIO_BUCKET: ${AUDIO_BUCKET:-}
 
 x-app-volumes: &app-volumes
   - ./data:/data

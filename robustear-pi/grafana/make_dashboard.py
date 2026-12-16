@@ -51,11 +51,12 @@ panels.append(panel("stat", "Aktives Modell", 0, 0, 5, 4,
     defaults={"mappings": MODEL_MAP, "displayName": "Modell", "color": {"mode": "fixed", "fixedColor": "text"}}))
 panels.append(panel("text", "Modell waehlen (oder SenseHat-Joystick links/rechts)", 5, 0, 11, 4, None,
     options={"mode": "markdown", "content":
-        "### [Rohdaten](http://${pihost}:8000/model/raw) &nbsp;|&nbsp; "
+        "**Modell waehlen:** &nbsp; [Rohdaten](http://${pihost}:8000/model/raw) &nbsp;|&nbsp; "
         "[leicht gefiltert](http://${pihost}:8000/model/light) &nbsp;|&nbsp; "
         "[stark gefiltert](http://${pihost}:8000/model/strong) &nbsp;|&nbsp; "
-        "[Transfer Learning](http://${pihost}:8000/model/transfer)\n"
-        "<small>[Status ML-Dienst](http://${pihost}:8000/)</small>"}, datasource=None))
+        "[Transfer Learning](http://${pihost}:8000/model/transfer) &nbsp; (oder SenseHat-Joystick links/rechts)"
+        " &nbsp;&nbsp;&middot;&nbsp;&nbsp; [**Audio-Ausschnitte anhoeren und pruefen**](http://${pihost}:8000/clips)"
+        " &nbsp;&middot;&nbsp; [Status ML-Dienst](http://${pihost}:8000/)"}, datasource=None))
 panels.append(panel("stat", "Messbedingungen (SenseHat)", 16, 0, 8, 4,
     f'{B} |> range(start: -10m) |> filter(fn: (r) => r._measurement == "env") '
     f'|> last() |> keep(columns: ["_time", "_value", "_field"])',
@@ -136,13 +137,15 @@ st_status["targets"] = [
         f'{B} |> range(start: -1m) |> filter(fn: (r) => r._measurement == "stream" and r._field == "lost" and {DEV}) '
         f'|> sum() |> keep(columns: ["_value"]) |> rename(columns: {{_value: "verloren/min"}})'}]
 panels.append(st_status)
-panels.append(panel("state-timeline", "Erkannte Klassen (Verlauf)", 0, 11, 12, 6,
+panels.append(panel("state-timeline", "Erkannte Klassen (Verlauf, Klick = Audio anhoeren)", 0, 11, 12, 6,
     f'{B} {RANGE} |> filter(fn: (r) => r._measurement == "prediction" and r._field == "class" and {DEV}) '
     f'|> group() |> sort(columns: ["_time"]) '
     f'|> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false) '
     f'|> keep(columns: ["_time", "_value"]) |> rename(columns: {{_value: "Klasse"}})',
     defaults={"mappings": CLASS_COLORS, "color": {"mode": "fixed", "fixedColor": "#808080"},
-              "custom": {"fillOpacity": 80, "lineWidth": 0}},
+              "custom": {"fillOpacity": 80, "lineWidth": 0},
+              "links": [{"title": "Audio zu diesem Zeitpunkt anhoeren und pruefen", "targetBlank": True,
+                         "url": "http://${pihost}:8000/clips?dev=${device}&t=${__value.time}"}]},
     options={"showValue": "auto", "mergeValues": True, "rowHeight": 0.8, "alignValue": "left",
              "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}}))
 panels.append(panel("timeseries", "Pegelverlauf (dBFS, DC entfernt; gestrichelt = Spitze)", 12, 11, 12, 6,
@@ -187,7 +190,7 @@ panels.append(panel("barchart", "Latenz pro 1-s-Fenster auf dem Pi", 18, 18, 6, 
     f'|> keep(columns: ["model", "_value"]) |> rename(columns: {{_value: "Latenz"}})',
     options={**bar_opts, "xField": "model", "legend": {"showLegend": False, "displayMode": "list", "placement": "bottom"}},
     defaults={"unit": "ms", "decimals": 1, "mappings": MODEL_MAP, "color": {"mode": "fixed", "fixedColor": "orange"}}))
-panels.append(panel("table", "Ergebnisuebersicht", 0, 27, 24, 6,
+panels.append(panel("table", "Ergebnisuebersicht", 0, 27, 16, 6,
     f'{EVAL} and r.snr == "clean") |> last() |> toFloat() |> group() '
     f'|> pivot(rowKey: ["model"], columnKey: ["_field"], valueColumn: "_value") '
     f'|> keep(columns: ["model", "accuracy", "f1", "robustness", "latency_ms", "n_test", "_time"])',
@@ -201,6 +204,15 @@ panels.append(panel("table", "Ergebnisuebersicht", 0, 27, 24, 6,
         {"matcher": {"id": "byName", "options": "n_test"}, "properties": [{"id": "displayName", "value": "Testfenster"}]},
         {"matcher": {"id": "byName", "options": "_time"}, "properties": [{"id": "displayName", "value": "evaluiert am"}]}],
     options={"showHeader": True, "cellHeight": "sm"}))
+
+panels.append(panel("barchart", "Testdaten vs. live geprueft (Anteil richtig)", 16, 27, 8, 6,
+    f'live = {B} |> range(start: -1y) |> filter(fn: (r) => r._measurement == "review" and r._field == "correct") '
+    f'|> group(columns: ["model"]) |> mean() |> map(fn: (r) => ({{model: r.model, _field: "live geprueft", _value: float(v: r._value)}}))\n'
+    f'test = {EVAL} and r.snr == "clean" and r._field == "accuracy") |> last() '
+    f'|> map(fn: (r) => ({{model: r.model, _field: "Testdaten", _value: float(v: r._value)}}))\n'
+    f'union(tables: [test, live]) |> group() |> pivot(rowKey: ["model"], columnKey: ["_field"], valueColumn: "_value")',
+    options={**bar_opts, "xField": "model"},
+    defaults={"min": 0, "max": 1, "decimals": 2, "mappings": MODEL_MAP, "color": {"mode": "palette-classic"}}))
 
 # ------------------------------------------------------------------ Lernkurve
 _id[0] += 1
@@ -247,6 +259,87 @@ panels.append(panel("timeseries", "Messbedingungen (Verlauf)", 16, 44, 8, 7,
             {"id": "unit", "value": "humidity"}, {"id": "displayName", "value": "Luftfeuchte"},
             {"id": "custom.axisPlacement", "value": "right"}]}],
     options={"legend": {"displayMode": "list", "placement": "bottom", "showLegend": True}, "tooltip": {"mode": "multi"}}))
+
+# ------------------------------------------------------------------ Layout: Platz fuer neue Panels schaffen
+for p in panels:
+    y = p["gridPos"]["y"]
+    p["gridPos"]["y"] = y + (2 if 4 <= y < 17 else 9 if y >= 17 else 0)
+for p in panels[:3]:          # Kopf: Aktives Modell | Modellwahl | Messbedingungen
+    p["gridPos"].update({0: {"w": 4}, 1: {"x": 0, "y": 4, "w": 24, "h": 2}, 2: {"x": 16, "w": 8}}[panels.index(p)])
+panels[1]["title"] = ""
+
+ACTIVE = (f'act = {B} |> range(start: -1y) |> filter(fn: (r) => r._measurement == "active_model" and r._field == "model") '
+          f'|> last() |> findColumn(fn: (key) => true, column: "_value")\n'
+          f'm = if length(arr: act) > 0 then act[0] else ""\n')
+panels.append(panel("stat", "Aktives Modell: Ergebnis auf den Testdaten", 4, 0, 8, 4,
+    ACTIVE + f'{B} |> range(start: -1y) |> filter(fn: (r) => r._measurement == "model_eval" and r.snr == "clean" and r.model == m '
+    f'and (r._field == "accuracy" or r._field == "f1" or r._field == "robustness" or r._field == "latency_ms")) '
+    f'|> last() |> toFloat() |> group() |> pivot(rowKey: ["model"], columnKey: ["_field"], valueColumn: "_value") '
+    f'|> keep(columns: ["accuracy", "f1", "robustness", "latency_ms"])',
+    options={**stat_opts(text="value_and_name"), "colorMode": "value"},
+    defaults={"noValue": "noch nicht evaluiert", "decimals": 3, "color": {"mode": "thresholds"},
+              "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": None},
+                             {"color": "yellow", "value": 0.7}, {"color": "green", "value": 0.9}]}},
+    overrides=[
+        {"matcher": {"id": "byName", "options": "accuracy"}, "properties": [{"id": "displayName", "value": "Accuracy"}]},
+        {"matcher": {"id": "byName", "options": "f1"}, "properties": [{"id": "displayName", "value": "F1"}]},
+        {"matcher": {"id": "byName", "options": "robustness"}, "properties": [{"id": "displayName", "value": "Robustheit"}]},
+        {"matcher": {"id": "byName", "options": "latency_ms"}, "properties": [
+            {"id": "displayName", "value": "Latenz"}, {"id": "unit", "value": "ms"}, {"id": "decimals", "value": 1},
+            {"id": "color", "value": {"mode": "fixed", "fixedColor": "text"}}]}]))
+live_rev = panel("stat", "Aktives Modell: live geprueft", 12, 0, 4, 4, None,
+    options={**stat_opts(text="value_and_name"), "colorMode": "value"},
+    defaults={"noValue": "noch nichts geprueft", "color": {"mode": "fixed", "fixedColor": "text"}},
+    overrides=[
+        {"matcher": {"id": "byName", "options": "richtig"}, "properties": [
+            {"id": "unit", "value": "percentunit"}, {"id": "decimals", "value": 0}, {"id": "color", "value": {"mode": "thresholds"}},
+            {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "red", "value": None},
+                                          {"color": "yellow", "value": 0.7}, {"color": "green", "value": 0.9}]}}]},
+        {"matcher": {"id": "byName", "options": "geprueft"}, "properties": [{"id": "decimals", "value": 0}]}])
+REV = f'{B} |> range(start: -1y) |> filter(fn: (r) => r._measurement == "review" and r._field == "correct" and r.model == m) |> group() '
+live_rev["targets"] = [
+    {"refId": "A", "datasource": DS, "query": ACTIVE + REV + '|> toFloat() |> mean() |> keep(columns: ["_value"]) |> rename(columns: {_value: "richtig"})'},
+    {"refId": "B", "datasource": DS, "query": ACTIVE + REV + '|> count() |> keep(columns: ["_value"]) |> rename(columns: {_value: "geprueft"})'}]
+panels.append(live_rev)
+
+# Tabelle der Audio-Ausschnitte im Live-Block (unter Verlauf/Pegel)
+panels.append(panel("table", "Gespeicherte Audio-Ausschnitte im Zeitraum (Klick = anhoeren und pruefen)", 0, 19, 24, 7,
+    f'import "join"\nimport "array"\n'
+    f'clips = {B} {RANGE} |> filter(fn: (r) => r._measurement == "audio_clip" and {DEV}) '
+    f'|> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value") |> group() '
+    f'|> keep(columns: ["_time", "class", "confidence", "reason", "model", "rms_db"])\n'
+    f'rev = {B} {RANGE} |> filter(fn: (r) => r._measurement == "review" and {DEV}) '
+    f'|> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value") |> group() |> keep(columns: ["_time", "truth", "correct"])\n'
+    # join braucht auf beiden Seiten mind. 1 Zeile -> Platzhalter (1970) anhaengen und danach entfernen
+    f'leerL = array.from(rows: [{{_time: 1970-01-01T00:00:00Z, class: "", confidence: 0.0, reason: "", model: "", rms_db: 0.0}}])\n'
+    f'leerR = array.from(rows: [{{_time: 1970-01-01T00:00:00Z, truth: "", correct: -1}}])\n'
+    f'join.left(left: union(tables: [clips, leerL]) |> group(), right: union(tables: [rev, leerR]) |> group(), '
+    f'on: (l, r) => l._time == r._time, as: (l, r) => ({{l with geprueft: '
+    f'if not exists r.correct then "-" else if r.correct == 1 then "richtig" else "falsch, war " + r.truth}})) '
+    f'|> filter(fn: (r) => r._time > 1971-01-01T00:00:00Z) '
+    f'|> sort(columns: ["_time"], desc: true) |> limit(n: 100) '
+    f'|> map(fn: (r) => ({{r with t_ms: string(v: int(v: r._time) / 1000000)}})) '
+    f'|> keep(columns: ["_time", "class", "confidence", "reason", "geprueft", "model", "rms_db", "t_ms"])',
+    defaults={"custom": {"align": "left"},
+              "links": [{"title": "anhoeren und pruefen", "targetBlank": True,
+                         "url": "http://${pihost}:8000/clips?dev=${device}&t=${__data.fields.t_ms}"}]},
+    overrides=[
+        {"matcher": {"id": "byName", "options": "_time"}, "properties": [{"id": "displayName", "value": "Zeit"}]},
+        {"matcher": {"id": "byName", "options": "class"}, "properties": [
+            {"id": "displayName", "value": "erkannt"}, {"id": "mappings", "value": CLASS_COLORS},
+            {"id": "custom.cellOptions", "value": {"type": "color-text"}}]},
+        {"matcher": {"id": "byName", "options": "confidence"}, "properties": [
+            {"id": "displayName", "value": "Konfidenz"}, {"id": "unit", "value": "percentunit"}, {"id": "decimals", "value": 0}]},
+        {"matcher": {"id": "byName", "options": "reason"}, "properties": [{"id": "displayName", "value": "Grund"}]},
+        {"matcher": {"id": "byName", "options": "geprueft"}, "properties": [{"id": "displayName", "value": "geprueft"}]},
+        {"matcher": {"id": "byName", "options": "model"}, "properties": [
+            {"id": "displayName", "value": "Modell"}, {"id": "mappings", "value": MODEL_MAP}]},
+        {"matcher": {"id": "byName", "options": "rms_db"}, "properties": [
+            {"id": "displayName", "value": "Pegel"}, {"id": "unit", "value": "dB"}, {"id": "decimals", "value": 0}]},
+        {"matcher": {"id": "byName", "options": "t_ms"}, "properties": [{"id": "custom.hidden", "value": True}]}],
+    options={"showHeader": True, "cellHeight": "sm", "footer": {"show": False}}))
+# Grafana ordnet Panels einer Zeile nach Position zu -> nach (y, x) sortieren
+panels.sort(key=lambda p: (p["gridPos"]["y"], p["gridPos"]["x"]))
 
 dash = {
     "uid": "robustear", "title": "RobustEar - Geraeuscherkennung", "tags": ["robustear"],

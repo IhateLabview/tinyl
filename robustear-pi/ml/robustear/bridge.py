@@ -9,6 +9,11 @@ Measurements im Bucket (Tags in [ ]):
   env          [source]          temperature, humidity, pressure  (SenseHat)
   model_eval   [model, snr]      accuracy, f1 (+ latency_ms, robustness bei snr=clean)
   learning_curve [model, n_clips] accuracy, acc_std, f1, acc_10db, acc_0db, n_train_windows, n_test, run
+  audio_clip   [device, model, reason]  class, confidence, rms_db, bytes   (Metadaten des Ausschnitts)
+  review       [device, model]   predicted, truth, correct   (Pruefergebnis, gleicher Zeitpunkt wie der Ausschnitt)
+Eigener Bucket AUDIO_BUCKET (kurze Aufbewahrung):
+  audio        [device]          data (FLAC, Base64), codec, sr, channels
+prediction, audio_clip, audio und review tragen den Zeitpunkt der Vorhersage (ms) -> lassen sich zuordnen.
 """
 import json
 import logging
@@ -16,8 +21,9 @@ import threading
 import time
 from collections import defaultdict
 
-from influxdb_client import InfluxDBClient, Point, WriteOptions
+from influxdb_client import BucketRetentionRules, InfluxDBClient, Point, WriteOptions, WritePrecision
 
+from . import clipstore
 from . import config as C
 from . import mqtt_util, protocol
 
@@ -33,19 +39,37 @@ class Bridge:
         self.cl = mqtt_util.make_client("robustear-bridge", subscriptions=[
             (C.T_AUDIO, 0), (C.T_LEVEL, 0), (C.T_STATUS, 1), ("robustear/+/prediction", 0),
             (C.T_ML_ACTIVE, 1), (C.T_ML_EVAL, 1), (C.T_ML_LEARNING, 1), (C.T_ENV, 0),
+            (C.T_CLIP_ALL, 1), (C.T_ML_REVIEW, 1),
         ], on_message=self.on_message)
         self.last_learning_run = None
 
-    def put(self, p: Point):
-        self.write.write(bucket=C.INFLUX_BUCKET, org=C.INFLUX_ORG, record=p)
+    def put(self, p: Point, bucket=None):
+        self.write.write(bucket=bucket or C.INFLUX_BUCKET, org=C.INFLUX_ORG, record=p)
+
+    def ensure_audio_bucket(self):
+        """Eigener Bucket fuer die Audio-Ausschnitte, damit sie nach AUDIO_RETENTION_DAYS
+        automatisch geloescht werden (die Ergebnisse im Haupt-Bucket bleiben)."""
+        if C.AUDIO_STORE == "off":
+            return
+        try:
+            api = self.influx.buckets_api()
+            if api.find_bucket_by_name(C.AUDIO_BUCKET) is None:
+                api.create_bucket(bucket_name=C.AUDIO_BUCKET, org=C.INFLUX_ORG, retention_rules=BucketRetentionRules(
+                    type="expire", every_seconds=C.AUDIO_RETENTION_DAYS * 86400))
+                log.info("Bucket %s angelegt (Aufbewahrung %d Tage)", C.AUDIO_BUCKET, C.AUDIO_RETENTION_DAYS)
+            else:
+                log.info("Audio-Ausschnitte in Bucket %s", C.AUDIO_BUCKET)
+        except Exception as e:  # noqa: BLE001
+            log.error("Bucket %s konnte nicht angelegt werden (%s) - bitte in InfluxDB von Hand anlegen",
+                      C.AUDIO_BUCKET, e)
 
     def on_message(self, client, userdata, msg):
         t = msg.topic
         try:
             if t.endswith("/audio"):
                 return self.on_audio(t, msg.payload)
-            if not (t in (C.T_ML_EVAL, C.T_ML_ACTIVE, C.T_ML_LEARNING, C.T_ENV)
-                    or t.endswith(("/level", "/status", "/prediction"))):
+            if not (t in (C.T_ML_EVAL, C.T_ML_ACTIVE, C.T_ML_LEARNING, C.T_ENV, C.T_ML_REVIEW)
+                    or t.endswith(("/level", "/status", "/prediction", "/clip"))):
                 return
             data = json.loads(msg.payload.decode() or "null")
             if data is None:
@@ -54,6 +78,11 @@ class Bridge:
                 return self.on_eval(data)
             if t == C.T_ML_LEARNING:
                 return self.on_learning(data)
+            if t == C.T_ML_REVIEW:
+                return self.put(Point("review").tag("device", data["device"]).tag("model", data["model"])
+                                .field("predicted", data["predicted"]).field("truth", data["truth"])
+                                .field("correct", int(data["correct"]))
+                                .time(int(data["ts_ms"]) * 1_000_000, WritePrecision.NS))
             if t == C.T_ML_ACTIVE:
                 return self.put(Point("active_model").field("model", data["model"])
                                 .field("available", int(bool(data.get("available")))))
@@ -73,9 +102,13 @@ class Bridge:
             if t.endswith("/status"):
                 return self.put(Point("esp_status").tag("device", dev)
                                 .field("online", int(data.get("state") == "online")))
+            if t.endswith("/clip"):
+                return self.on_clip(dev, data)
             if t.endswith("/prediction"):
                 p = (Point("prediction").tag("device", dev).tag("model", data["model"])
                      .field("class", data["class"]).field("confidence", float(data["confidence"])))
+                if "ts" in data:      # Zeitpunkt der Vorhersage (passt zum Audio-Ausschnitt)
+                    p.time(clipstore.ns_of(float(data["ts"])), WritePrecision.NS)
                 for k in ("latency_ms", "prep_ms", "infer_ms", "rms_db"):
                     if k in data:
                         p.field(k, float(data[k]))
@@ -97,6 +130,16 @@ class Bridge:
             s["last_seq"] = b.seq
             s["blocks"] += 1
             s["bytes"] += len(payload)
+
+    def on_clip(self, dev, d):
+        ns = clipstore.ns_of(float(d["ts"]))
+        self.put(Point("audio").tag("device", dev).field("data", d["data"]).field("codec", d["codec"])
+                 .field("sr", int(d["sr"])).field("channels", int(d["channels"]))
+                 .time(ns, WritePrecision.NS), bucket=C.AUDIO_BUCKET)
+        self.put(Point("audio_clip").tag("device", dev).tag("model", d["model"]).tag("reason", d["reason"])
+                 .field("class", d["class"]).field("confidence", float(d["confidence"]))
+                 .field("rms_db", float(d["rms_db"])).field("bytes", int(d["bytes"]))
+                 .time(ns, WritePrecision.NS))
 
     def on_eval(self, results):
         for r in results:
@@ -144,6 +187,7 @@ class Bridge:
             log.info("warte auf InfluxDB %s ...", C.INFLUX_URL)
             time.sleep(3)
         log.info("InfluxDB erreichbar (Bucket %s)", C.INFLUX_BUCKET)
+        self.ensure_audio_bucket()
         mqtt_util.connect(self.cl)
         self.stats_loop()
 

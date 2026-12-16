@@ -4,21 +4,30 @@
 - alle LIVE_HOP_S Sekunden: letztes 1-s-Fenster -> aktives Modell -> robustear/<id>/prediction
 - aktives Modell kommt aus robustear/control/model (retained; gesetzt per Joystick,
   Grafana-Link oder HTTP); neu trainierte Modelle werden automatisch nachgeladen
+- ausgewaehlte Fenster (erkannt / unsicher / laut) gehen als FLAC an die Bridge -> InfluxDB,
+  damit man falsche Vorhersagen anhoeren und pruefen kann (siehe clipstore.py)
 - kleine HTTP-API auf Port 8000:  /  (Auswahlseite)   /model/<name>   /status
+                                  /clips (Ausschnitte anhoeren + pruefen)   /clip.wav   /review
 """
 import json
 import logging
 import os
 import threading
 import time
+from collections import deque
+from datetime import datetime
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
 from . import config as C
-from . import dsp, mqtt_util, protocol, runtime
+from . import clipstore, dsp, mqtt_util, protocol, runtime
+from . import dataset as D
 
 log = logging.getLogger("live")
+SAFE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
 class DeviceStream:
@@ -33,6 +42,9 @@ class DeviceStream:
         self.new_frames = 0
         self.lost_blocks = 0
         self.last_rx = 0.0
+        self.floor_db = None            # Grundrauschen (fuer "laut")
+        self.last_clip = 0.0
+        self.clip_times = deque()
 
     def add(self, b: protocol.AudioBlock):
         with self.lock:
@@ -56,7 +68,7 @@ class DeviceStream:
             self.last_rx = time.time()
 
     def take_window(self):
-        """-> Liste der Kanaele (float32, 16 kHz, genau 1 s) oder None."""
+        """-> (Liste der Kanaele float32 16 kHz genau 1 s, int16-Fenster, Rate) oder None."""
         with self.lock:
             if self.buf is None or self.new_frames == 0:
                 return None
@@ -66,7 +78,33 @@ class DeviceStream:
             w = self.buf[-need:].copy()
             sr = self.sr
             self.new_frames = 0
-        return [dsp.fix_length(dsp.resample(dsp.to_float(w[:, c]), sr)) for c in range(w.shape[1])]
+        chans = [dsp.fix_length(dsp.resample(dsp.to_float(w[:, c]), sr)) for c in range(w.shape[1])]
+        return chans, w, sr
+
+    def clip_reason(self, cls, conf, rms_db, now):
+        """Soll dieses Fenster gespeichert werden? -> Grund oder None"""
+        loud = self.floor_db is not None and rms_db > self.floor_db + C.AUDIO_LOUD_DB
+        # Grundrauschen: faellt sofort, steigt langsam (0.05 dB je Fenster)
+        self.floor_db = rms_db if self.floor_db is None else min(rms_db, self.floor_db + 0.05)
+        if C.AUDIO_STORE == "off":
+            return None
+        if C.AUDIO_STORE == "all":
+            reason = "alle"
+        elif cls != C.BACKGROUND_CLASS:
+            reason = "erkannt"
+        elif conf < C.CONF_THRESHOLD:
+            reason = "unsicher"
+        elif loud:
+            reason = "laut"          # laut, aber als Hintergrund erkannt -> evtl. verpasst
+        else:
+            return None
+        while self.clip_times and now - self.clip_times[0] > 60:
+            self.clip_times.popleft()
+        if now - self.last_clip < C.AUDIO_MIN_GAP_S or len(self.clip_times) >= C.AUDIO_MAX_PER_MIN:
+            return None
+        self.last_clip = now
+        self.clip_times.append(now)
+        return reason
 
 
 class LiveService:
@@ -77,6 +115,7 @@ class LiveService:
         self.models = {}          # name -> runtime.Model
         self.last_scan = 0.0
         self.last_pred = {}
+        self._reader = None
         self.cl = mqtt_util.make_client(
             "robustear-ml",
             subscriptions=[(C.T_AUDIO, 0), (C.T_CONTROL_MODEL, 1)],
@@ -141,9 +180,10 @@ class LiveService:
         with self.streams_lock:
             streams = list(self.streams.values())
         for st in streams:
-            chans = st.take_window()
-            if chans is None:
+            got = st.take_window()
+            if got is None:
                 continue
+            chans, pcm, sr = got
             if C.CHANNEL_MODE == "left":
                 use = [0]
             elif C.CHANNEL_MODE == "right" and len(chans) > 1:
@@ -169,10 +209,17 @@ class LiveService:
                 "infer_ms": round(sum(t["infer_ms"] for t in times), 2),
                 "rms_db": round(dsp.rms_db(chans[use[0]]), 1),
                 "lost_blocks": st.lost_blocks,
-                "ts": time.time(),
+                "ts": round(time.time(), 3),
             }
             self.last_pred[st.dev] = msg
             self.cl.publish(C.T_PREDICTION.format(dev=st.dev), json.dumps(msg), qos=0)
+            reason = st.clip_reason(msg["class"], msg["confidence"], msg["rms_db"], msg["ts"])
+            if reason:
+                blob = clipstore.pack(pcm, sr, keep_channels=use)
+                if blob:
+                    blob.update({k: msg[k] for k in ("model", "class", "confidence", "rms_db", "ts")},
+                                reason=reason)
+                    self.cl.publish(C.T_CLIP.format(dev=st.dev), json.dumps(blob), qos=1)
 
     def loop(self):
         nxt = time.monotonic()
@@ -199,6 +246,114 @@ class LiveService:
         return {"active": self.active, "available": sorted(self.models), "streams": streams,
                 "last_prediction": self.last_pred}
 
+    # ------------------------------------------------------------ Ausschnitte pruefen
+    @property
+    def reader(self):
+        if self._reader is None:
+            self._reader = clipstore.Reader()
+        return self._reader
+
+    def labels(self):
+        for name in [self.active] + sorted(self.models):
+            if name in self.models:
+                return list(self.models[name].labels)
+        return []
+
+    def review(self, dev, t_ms, truth, save):
+        if not SAFE.fullmatch(dev) or truth not in self.labels():
+            raise ValueError("ungueltiges Geraet oder Klasse")
+        meta = self.reader.clips(t_ms, t_ms, dev)
+        if not meta:
+            raise LookupError("Ausschnitt nicht gefunden")
+        m = meta[0]
+        self.cl.publish(C.T_ML_REVIEW, json.dumps({
+            "device": dev, "model": m["model"], "ts_ms": t_ms, "predicted": m["class"], "truth": truth,
+            "correct": int(m["class"] == truth)}), qos=1)
+        saved = None
+        if save:
+            got = self.reader.audio(dev, t_ms)
+            if got is None:
+                raise LookupError("Audio nicht mehr vorhanden (Aufbewahrungsfrist abgelaufen?)")
+            pcm, sr = got
+            stamp = datetime.fromtimestamp(t_ms / 1000).strftime("%Y%m%d_%H%M%S") + f"_{t_ms % 1000:03d}"
+            rel = f"raw/{truth}/live_{truth}_{stamp}{D.DEVICE_SEP}{dev}.wav"
+            D.write_wav(os.path.join(C.DATA_DIR, rel), sr, pcm)
+            saved = rel
+            log.info("Ausschnitt als Trainingsaufnahme gespeichert: %s", rel)
+        return {"ok": True, "correct": m["class"] == truth, "saved": saved}
+
+    def clips_page(self, qs):
+        dev = qs.get("dev", "")
+        if dev and not SAFE.fullmatch(dev):
+            dev = ""
+        reason = qs.get("reason", "")
+        now = int(time.time() * 1000)
+        if qs.get("t"):
+            t = int(float(qs["t"]))
+            span = int(float(qs.get("span", 5)) * 1000)
+            start, stop = t - span, t + span
+        else:
+            stop = int(float(qs.get("to", now)))
+            start = int(float(qs.get("from", stop - 3600_000)))
+        rows = self.reader.clips(start, stop, dev or None, reason or None)
+        labels = self.labels()
+        focus = int(float(qs["t"])) if qs.get("t") else None
+        if focus is not None and rows:
+            nearest = min(rows, key=lambda r: abs(r["t_ms"] - focus))["t_ms"]
+        else:
+            nearest = None
+        items = []
+        for r in rows:
+            truth = r.get("truth")
+            st = ("" if truth is None else
+                  f'<span class="ok">geprueft: richtig</span>' if truth == r["class"] else
+                  f'<span class="bad">geprueft: falsch, war {truth}</span>')
+            btns = "".join(
+                f'<button onclick="rv(this,\'{r["device"]}\',{r["t_ms"]},\'{lab}\')" '
+                f'class="{"yes" if lab == r["class"] else ""}">'
+                f'{"richtig (" + lab + ")" if lab == r["class"] else "war: " + lab}</button>' for lab in labels)
+            items.append(f"""<div class="clip{' focus' if r['t_ms'] == nearest else ''}" id="c{r['t_ms']}">
+<div class="hd"><b class="t" data-ms="{r['t_ms']}"></b> &middot; {r['device']} &middot; Modell {r['model']}
+ &middot; erkannt <b>{r['class']}</b> ({float(r.get('confidence', 0)) * 100:.0f} %)
+ &middot; {float(r.get('rms_db', 0)):.0f} dBFS &middot; Grund: {r['reason']} <span class="st">{st}</span></div>
+<canvas width="600" height="70" data-src="/clip.wav?dev={r['device']}&t={r['t_ms']}"></canvas>
+<audio controls preload="none" src="/clip.wav?dev={r['device']}&t={r['t_ms']}"></audio>
+<div class="bt">{btns}</div></div>""")
+        opts = "".join(f'<option{" selected" if reason == o else ""}>{o}</option>'
+                       for o in ("", "erkannt", "unsicher", "laut", "alle"))
+        return f"""<!doctype html><meta charset=utf-8><title>RobustEar - Ausschnitte pruefen</title>
+<style>body{{font-family:sans-serif;margin:1.5em;max-width:1000px}}.clip{{border:1px solid #ccc;border-radius:8px;
+padding:.6em;margin:.6em 0}}.focus{{border:3px solid #2a7}}canvas{{display:block;width:100%;height:70px;background:#f6f6f6;
+margin:.3em 0}}audio{{width:100%}}button{{margin:.2em;padding:.4em .8em;border-radius:6px;border:1px solid #888;
+background:#fff;cursor:pointer}}button.yes{{background:#2a7;color:#fff;border-color:#2a7}}.ok{{color:#2a7;font-weight:bold}}
+.bad{{color:#c22;font-weight:bold}}</style>
+<h2>Gespeicherte Audio-Ausschnitte</h2>
+<form>Geraet <input name=dev value="{dev}" size=14> Grund <select name=reason>{opts}</select>
+<input type=hidden name=from value="{start}"><input type=hidden name=to value="{stop}">
+<button>filtern</button> &middot; <a href="/clips">letzte Stunde</a> &middot; <a href="/">Modellwahl</a></form>
+<p><span class="t" data-ms="{start}"></span> bis <span class="t" data-ms="{stop}"></span>: {len(rows)} Ausschnitte.
+<label><input type=checkbox id=save> beim Pruefen auch als Trainingsaufnahme speichern (data/raw/&lt;klasse&gt;)</label></p>
+{''.join(items) or '<p>Keine Ausschnitte in diesem Zeitraum.</p>'}
+<script>
+document.querySelectorAll('.t').forEach(e=>e.textContent=new Date(+e.dataset.ms).toLocaleString());
+function rv(b,dev,t,truth){{const s=document.getElementById('save').checked?1:0;
+ fetch(`/review?dev=${{dev}}&t=${{t}}&truth=${{truth}}&save=${{s}}`).then(r=>r.json()).then(j=>{{
+  const el=document.querySelector('#c'+t+' .st');
+  if(!j.ok){{el.innerHTML='<span class=bad>'+j.error+'</span>';return}}
+  el.innerHTML=(j.correct?'<span class=ok>geprueft: richtig</span>':'<span class=bad>geprueft: falsch, war '+truth+'</span>')
+   +(j.saved?' &middot; gespeichert: '+j.saved:'');}})}}
+const io=new IntersectionObserver(es=>es.forEach(e=>{{if(!e.isIntersecting)return;io.unobserve(e.target);draw(e.target)}}));
+document.querySelectorAll('canvas').forEach(c=>io.observe(c));
+function draw(c){{fetch(c.dataset.src).then(r=>r.arrayBuffer()).then(b=>{{const v=new DataView(b);
+ const ch=v.getUint16(22,true),n=(b.byteLength-44)/2/ch,g=c.getContext('2d'),W=c.width,H=c.height;
+ const col=['#1f77b4','#ff7f0e'];for(let k=0;k<ch;k++){{g.strokeStyle=col[k%2];g.beginPath();
+ for(let x=0;x<W;x++){{let lo=0,hi=0;const a=Math.floor(x*n/W),e=Math.floor((x+1)*n/W);
+  for(let i=a;i<e;i++){{const s=v.getInt16(44+2*(i*ch+k),true)/32768;if(s<lo)lo=s;if(s>hi)hi=s}}
+  g.moveTo(x,H/2-hi*H/2);g.lineTo(x,H/2-lo*H/2)}}g.stroke()}}}}).catch(()=>{{const g=c.getContext('2d');
+ g.fillText('Audio nicht mehr vorhanden (Aufbewahrungsfrist abgelaufen)',10,40)}})}}
+const f=document.querySelector('.focus');if(f)f.scrollIntoView({{block:'center'}});
+</script>"""
+
     def start_http(self):
         svc = self
 
@@ -217,8 +372,34 @@ class LiveService:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def _bytes(self, data, ctype):
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
             def do_GET(self):
                 parts = [p for p in self.path.split("?")[0].split("/") if p]
+                qs = {k: v[-1] for k, v in parse_qs(urlparse(self.path).query).items()}
+                try:
+                    if parts == ["clips"]:
+                        return self._send(200, svc.clips_page(qs))
+                    if parts == ["clip.wav"]:
+                        got = svc.reader.audio(qs.get("dev", ""), int(float(qs.get("t", 0))))
+                        if got is None:
+                            return self._send(404, "Audio nicht (mehr) vorhanden", "text/plain; charset=utf-8")
+                        return self._bytes(clipstore.to_wav(*got), "audio/wav")
+                    if parts == ["review"]:
+                        try:
+                            res = svc.review(qs.get("dev", ""), int(float(qs.get("t", 0))), qs.get("truth", ""),
+                                             qs.get("save") == "1")
+                        except (ValueError, LookupError) as e:
+                            res = {"ok": False, "error": str(e)}
+                        return self._send(200, json.dumps(res), "application/json")
+                except Exception as e:  # noqa: BLE001  (z.B. InfluxDB nicht erreichbar)
+                    log.exception("HTTP %s", self.path)
+                    return self._send(500, f"Fehler: {e}", "text/plain; charset=utf-8")
                 if parts[:1] == ["status"]:
                     return self._send(200, json.dumps(svc.status(), indent=1), "application/json")
                 if len(parts) == 2 and parts[0] == "model":
@@ -238,7 +419,8 @@ class LiveService:
 <title>RobustEar</title><style>body{{font-family:sans-serif;margin:2em}}
 .b{{display:inline-block;padding:.8em 1.2em;margin:.3em;border:2px solid #888;border-radius:8px;
 text-decoration:none;color:#222}}.on{{background:#2a7;color:#fff;border-color:#2a7}}.na{{opacity:.4}}</style>
-<h2>RobustEar - aktives Modell</h2>{rows}{cur}<p><small>ausgegraut = noch nicht trainiert</small></p>""")
+<h2>RobustEar - aktives Modell</h2>{rows}{cur}<p><small>ausgegraut = noch nicht trainiert</small></p>
+<p><a href="/clips">Gespeicherte Audio-Ausschnitte anhoeren und pruefen</a></p>""")
 
         srv = ThreadingHTTPServer(("0.0.0.0", C.API_PORT), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()

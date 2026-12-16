@@ -4,3 +4,4 @@ paho-mqtt>=2.0,<3
 influxdb-client>=1.40
 smbus2>=0.4
 ai-edge-litert==1.4.0
+soundfile>=0.12

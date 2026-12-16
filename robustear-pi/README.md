@@ -170,6 +170,12 @@ und die Panels *Modellvergleich* im Grafana-Dashboard:
   Beim Umschalten erscheint kurz R / L / S / T (rot = Modell noch nicht trainiert).
   Joystick Mitte = Modell anzeigen, oben/unten = Helligkeit.
 - Eigene Klassenfarben: `config/classes.example.json` nach `config/classes.json` kopieren und anpassen.
+- **Falsche Vorhersagen prüfen:** Auffällige Fenster (Klasse erkannt, unsicher, oder laut aber „hintergrund“)
+  speichert der ML-Dienst verlustfrei als FLAC in InfluxDB (Bucket `<INFLUX_BUCKET>_audio`, 7 Tage).
+  Klick im Klassenverlauf oder in der Tabelle „Gespeicherte Audio-Ausschnitte“ → Prüfseite
+  `http://<pi-ip>:8000/clips`: anhören, als richtig/falsch markieren (→ `review` in InfluxDB),
+  optional als neue Trainingsaufnahme nach `data/raw/<klasse>/` übernehmen.
+  Einstellungen in `.env`: `AUDIO_STORE=events|all|off`, `AUDIO_RETENTION_DAYS=7`.
 
 ---
 

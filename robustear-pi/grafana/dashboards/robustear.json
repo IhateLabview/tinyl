@@ -85,7 +85,7 @@
    "gridPos": {
     "x": 0,
     "y": 0,
-    "w": 5,
+    "w": 4,
     "h": 4
    },
    "targets": [
@@ -153,24 +153,249 @@
    }
   },
   {
-   "id": 2,
-   "type": "text",
-   "title": "Modell waehlen (oder SenseHat-Joystick links/rechts)",
-   "datasource": null,
+   "id": 25,
+   "type": "stat",
+   "title": "Aktives Modell: Ergebnis auf den Testdaten",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
    "gridPos": {
-    "x": 5,
+    "x": 4,
     "y": 0,
-    "w": 11,
+    "w": 8,
     "h": 4
    },
-   "targets": [],
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "act = from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"active_model\" and r._field == \"model\") |> last() |> findColumn(fn: (key) => true, column: \"_value\")\nm = if length(arr: act) > 0 then act[0] else \"\"\nfrom(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"model_eval\" and r.snr == \"clean\" and r.model == m and (r._field == \"accuracy\" or r._field == \"f1\" or r._field == \"robustness\" or r._field == \"latency_ms\")) |> last() |> toFloat() |> group() |> pivot(rowKey: [\"model\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> keep(columns: [\"accuracy\", \"f1\", \"robustness\", \"latency_ms\"])"
+    }
+   ],
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
+    "defaults": {
+     "noValue": "noch nicht evaluiert",
+     "decimals": 3,
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 0.7
+       },
+       {
+        "color": "green",
+        "value": 0.9
+       }
+      ]
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "accuracy"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Accuracy"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "f1"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "F1"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "robustness"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Robustheit"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "latency_ms"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Latenz"
+       },
+       {
+        "id": "unit",
+        "value": "ms"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "text"
+        }
+       }
+      ]
+     }
+    ]
    },
    "options": {
-    "mode": "markdown",
-    "content": "### [Rohdaten](http://${pihost}:8000/model/raw) &nbsp;|&nbsp; [leicht gefiltert](http://${pihost}:8000/model/light) &nbsp;|&nbsp; [stark gefiltert](http://${pihost}:8000/model/strong) &nbsp;|&nbsp; [Transfer Learning](http://${pihost}:8000/model/transfer)\n<small>[Status ML-Dienst](http://${pihost}:8000/)</small>"
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    },
+    "textMode": "value_and_name",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
+   }
+  },
+  {
+   "id": 26,
+   "type": "stat",
+   "title": "Aktives Modell: live geprueft",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "act = from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"active_model\" and r._field == \"model\") |> last() |> findColumn(fn: (key) => true, column: \"_value\")\nm = if length(arr: act) > 0 then act[0] else \"\"\nfrom(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"review\" and r._field == \"correct\" and r.model == m) |> group() |> toFloat() |> mean() |> keep(columns: [\"_value\"]) |> rename(columns: {_value: \"richtig\"})"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "act = from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"active_model\" and r._field == \"model\") |> last() |> findColumn(fn: (key) => true, column: \"_value\")\nm = if length(arr: act) > 0 then act[0] else \"\"\nfrom(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"review\" and r._field == \"correct\" and r.model == m) |> group() |> count() |> keep(columns: [\"_value\"]) |> rename(columns: {_value: \"geprueft\"})"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "noch nichts geprueft",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "richtig"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percentunit"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "yellow",
+           "value": 0.7
+          },
+          {
+           "color": "green",
+           "value": 0.9
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "geprueft"
+      },
+      "properties": [
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "reduceOptions": {
+     "values": false,
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": ""
+    },
+    "textMode": "value_and_name",
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "showPercentChange": false,
+    "wideLayout": true
    }
   },
   {
@@ -305,6 +530,27 @@
    }
   },
   {
+   "id": 2,
+   "type": "text",
+   "title": "",
+   "datasource": null,
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 24,
+    "h": 2
+   },
+   "targets": [],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "**Modell waehlen:** &nbsp; [Rohdaten](http://${pihost}:8000/model/raw) &nbsp;|&nbsp; [leicht gefiltert](http://${pihost}:8000/model/light) &nbsp;|&nbsp; [stark gefiltert](http://${pihost}:8000/model/strong) &nbsp;|&nbsp; [Transfer Learning](http://${pihost}:8000/model/transfer) &nbsp; (oder SenseHat-Joystick links/rechts) &nbsp;&nbsp;&middot;&nbsp;&nbsp; [**Audio-Ausschnitte anhoeren und pruefen**](http://${pihost}:8000/clips) &nbsp;&middot;&nbsp; [Status ML-Dienst](http://${pihost}:8000/)"
+   }
+  },
+  {
    "id": 4,
    "type": "row",
    "title": "Live: $device",
@@ -312,7 +558,7 @@
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 4,
+    "y": 6,
     "w": 24,
     "h": 1
    },
@@ -328,7 +574,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 5,
+    "y": 7,
     "w": 6,
     "h": 6
    },
@@ -407,7 +653,7 @@
    },
    "gridPos": {
     "x": 6,
-    "y": 5,
+    "y": 7,
     "w": 4,
     "h": 6
    },
@@ -470,7 +716,7 @@
    },
    "gridPos": {
     "x": 10,
-    "y": 5,
+    "y": 7,
     "w": 6,
     "h": 6
    },
@@ -538,7 +784,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 5,
+    "y": 7,
     "w": 4,
     "h": 6
    },
@@ -627,7 +873,7 @@
    },
    "gridPos": {
     "x": 20,
-    "y": 5,
+    "y": 7,
     "w": 4,
     "h": 6
    },
@@ -769,14 +1015,14 @@
   {
    "id": 10,
    "type": "state-timeline",
-   "title": "Erkannte Klassen (Verlauf)",
+   "title": "Erkannte Klassen (Verlauf, Klick = Audio anhoeren)",
    "datasource": {
     "type": "influxdb",
     "uid": "robustear-influx"
    },
    "gridPos": {
     "x": 0,
-    "y": 11,
+    "y": 13,
     "w": 12,
     "h": 6
    },
@@ -826,7 +1072,14 @@
      "custom": {
       "fillOpacity": 80,
       "lineWidth": 0
-     }
+     },
+     "links": [
+      {
+       "title": "Audio zu diesem Zeitpunkt anhoeren und pruefen",
+       "targetBlank": true,
+       "url": "http://${pihost}:8000/clips?dev=${device}&t=${__value.time}"
+      }
+     ]
     },
     "overrides": []
    },
@@ -852,7 +1105,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 11,
+    "y": 13,
     "w": 12,
     "h": 6
    },
@@ -964,13 +1217,239 @@
    }
   },
   {
+   "id": 27,
+   "type": "table",
+   "title": "Gespeicherte Audio-Ausschnitte im Zeitraum (Klick = anhoeren und pruefen)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 19,
+    "w": 24,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "import \"join\"\nimport \"array\"\nclips = from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"audio_clip\" and r.device == \"${device}\") |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group() |> keep(columns: [\"_time\", \"class\", \"confidence\", \"reason\", \"model\", \"rms_db\"])\nrev = from(bucket: v.defaultBucket) |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn: (r) => r._measurement == \"review\" and r.device == \"${device}\") |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\") |> group() |> keep(columns: [\"_time\", \"truth\", \"correct\"])\nleerL = array.from(rows: [{_time: 1970-01-01T00:00:00Z, class: \"\", confidence: 0.0, reason: \"\", model: \"\", rms_db: 0.0}])\nleerR = array.from(rows: [{_time: 1970-01-01T00:00:00Z, truth: \"\", correct: -1}])\njoin.left(left: union(tables: [clips, leerL]) |> group(), right: union(tables: [rev, leerR]) |> group(), on: (l, r) => l._time == r._time, as: (l, r) => ({l with geprueft: if not exists r.correct then \"-\" else if r.correct == 1 then \"richtig\" else \"falsch, war \" + r.truth})) |> filter(fn: (r) => r._time > 1971-01-01T00:00:00Z) |> sort(columns: [\"_time\"], desc: true) |> limit(n: 100) |> map(fn: (r) => ({r with t_ms: string(v: int(v: r._time) / 1000000)})) |> keep(columns: [\"_time\", \"class\", \"confidence\", \"reason\", \"geprueft\", \"model\", \"rms_db\", \"t_ms\"])"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "left"
+     },
+     "links": [
+      {
+       "title": "anhoeren und pruefen",
+       "targetBlank": true,
+       "url": "http://${pihost}:8000/clips?dev=${device}&t=${__data.fields.t_ms}"
+      }
+     ]
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "_time"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Zeit"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "class"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "erkannt"
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "hintergrund": {
+            "text": "hintergrund",
+            "color": "#808080",
+            "index": 0
+           },
+           "klatschen": {
+            "text": "KLATSCHEN",
+            "color": "green",
+            "index": 1
+           },
+           "pfeifen": {
+            "text": "PFEIFEN",
+            "color": "blue",
+            "index": 2
+           },
+           "klopfen": {
+            "text": "KLOPFEN",
+            "color": "orange",
+            "index": 3
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "confidence"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Konfidenz"
+       },
+       {
+        "id": "unit",
+        "value": "percentunit"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "reason"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Grund"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "geprueft"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "geprueft"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "model"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Modell"
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "raw": {
+            "text": "Rohdaten",
+            "color": "orange",
+            "index": 0
+           },
+           "light": {
+            "text": "leicht gefiltert",
+            "color": "blue",
+            "index": 1
+           },
+           "strong": {
+            "text": "stark gefiltert",
+            "color": "purple",
+            "index": 2
+           },
+           "transfer": {
+            "text": "Transfer Learning",
+            "color": "yellow",
+            "index": 3
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "rms_db"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "Pegel"
+       },
+       {
+        "id": "unit",
+        "value": "dB"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "t_ms"
+      },
+      "properties": [
+       {
+        "id": "custom.hidden",
+        "value": true
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false
+    }
+   }
+  },
+  {
    "id": 12,
    "type": "row",
    "title": "Modellvergleich (python -m robustear.evaluate)",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 17,
+    "y": 26,
     "w": 24,
     "h": 1
    },
@@ -986,7 +1465,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 18,
+    "y": 27,
     "w": 8,
     "h": 9
    },
@@ -1068,7 +1547,7 @@
    },
    "gridPos": {
     "x": 8,
-    "y": 18,
+    "y": 27,
     "w": 10,
     "h": 9
    },
@@ -1172,7 +1651,7 @@
    },
    "gridPos": {
     "x": 18,
-    "y": 18,
+    "y": 27,
     "w": 6,
     "h": 9
    },
@@ -1254,8 +1733,8 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 27,
-    "w": 24,
+    "y": 36,
+    "w": 16,
     "h": 6
    },
    "targets": [
@@ -1411,19 +1890,101 @@
   },
   {
    "id": 17,
+   "type": "barchart",
+   "title": "Testdaten vs. live geprueft (Anteil richtig)",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "robustear-influx"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 36,
+    "w": 8,
+    "h": 6
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "influxdb",
+      "uid": "robustear-influx"
+     },
+     "query": "live = from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"review\" and r._field == \"correct\") |> group(columns: [\"model\"]) |> mean() |> map(fn: (r) => ({model: r.model, _field: \"live geprueft\", _value: float(v: r._value)}))\ntest = from(bucket: v.defaultBucket) |> range(start: -1y) |> filter(fn: (r) => r._measurement == \"model_eval\" and r.snr == \"clean\" and r._field == \"accuracy\") |> last() |> map(fn: (r) => ({model: r.model, _field: \"Testdaten\", _value: float(v: r._value)}))\nunion(tables: [test, live]) |> group() |> pivot(rowKey: [\"model\"], columnKey: [\"_field\"], valueColumn: \"_value\")"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "max": 1,
+     "decimals": 2,
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "raw": {
+         "text": "Rohdaten",
+         "color": "orange",
+         "index": 0
+        },
+        "light": {
+         "text": "leicht gefiltert",
+         "color": "blue",
+         "index": 1
+        },
+        "strong": {
+         "text": "stark gefiltert",
+         "color": "purple",
+         "index": 2
+        },
+        "transfer": {
+         "text": "Transfer Learning",
+         "color": "yellow",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "auto",
+    "showValue": "always",
+    "groupWidth": 0.7,
+    "barWidth": 0.9,
+    "xTickLabelRotation": 0,
+    "stacking": "none",
+    "fullHighlight": false,
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "xField": "model"
+   }
+  },
+  {
+   "id": 18,
    "type": "row",
    "title": "Lernkurve: wie viele Aufnahmen braucht es? (python -m robustear.lernkurve)",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 33,
+    "y": 42,
     "w": 24,
     "h": 1
    },
    "panels": []
   },
   {
-   "id": 18,
+   "id": 19,
    "type": "barchart",
    "title": "Accuracy (Testdaten) je Anzahl Aufnahmen pro Klasse",
    "datasource": {
@@ -1432,7 +1993,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 34,
+    "y": 43,
     "w": 12,
     "h": 9
    },
@@ -1527,7 +2088,7 @@
    }
   },
   {
-   "id": 19,
+   "id": 20,
    "type": "barchart",
    "title": "Accuracy bei 10 dB Stoergeraeusch je Anzahl Aufnahmen pro Klasse",
    "datasource": {
@@ -1536,7 +2097,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 34,
+    "y": 43,
     "w": 12,
     "h": 9
    },
@@ -1631,20 +2192,20 @@
    }
   },
   {
-   "id": 20,
+   "id": 21,
    "type": "row",
    "title": "System",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 43,
+    "y": 52,
     "w": 24,
     "h": 1
    },
    "panels": []
   },
   {
-   "id": 21,
+   "id": 22,
    "type": "timeseries",
    "title": "Uebertragung ESP32 -> Pi je Geraet (Bloecke/s, verloren/s)",
    "datasource": {
@@ -1653,7 +2214,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 44,
+    "y": 53,
     "w": 8,
     "h": 7
    },
@@ -1706,7 +2267,7 @@
    }
   },
   {
-   "id": 22,
+   "id": 23,
    "type": "timeseries",
    "title": "Latenz live je Geraet (ms)",
    "datasource": {
@@ -1715,7 +2276,7 @@
    },
    "gridPos": {
     "x": 8,
-    "y": 44,
+    "y": 53,
     "w": 8,
     "h": 7
    },
@@ -1754,7 +2315,7 @@
    }
   },
   {
-   "id": 23,
+   "id": 24,
    "type": "timeseries",
    "title": "Messbedingungen (Verlauf)",
    "datasource": {
@@ -1763,7 +2324,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 44,
+    "y": 53,
     "w": 8,
     "h": 7
    },

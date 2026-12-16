@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="900" viewBox="0 0 1420 900" font-family="Segoe UI, Arial, Helvetica, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker><marker id="as" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#333"/></marker></defs>
+<rect width="1420" height="900" fill="#fff"/>
+<text x="30" y="34" font-size="20" font-weight="bold" text-anchor="start" fill="#111">RobustEar – UML-Deployment-Diagramm</text>
+<text x="30" y="54" font-size="12" font-weight="normal" text-anchor="start" fill="#555">Stand 16.12.2026 · Repository IhateLabview/tinyl · Pi-App: robustear-pi/</text>
+<polygon points="30,150 42,138 332,138 320,150" fill="#d9e3f3" stroke="#333"/>
+<polygon points="320,150 332,138 332,378 320,390" fill="#c4d2ea" stroke="#333"/>
+<rect x="30" y="150" width="290" height="240" fill="#eef3fb" stroke="#333"/>
+<text x="38" y="166" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="38" y="182" font-size="13" font-weight="bold" text-anchor="start" fill="#111">ESP32-S3 (XIAO)  × 2</text>
+<text x="38" y="200" font-size="11" font-weight="normal" text-anchor="start" fill="#111">esp32s3-01, esp32s3-02 (menuconfig)</text>
+<rect x="42" y="212" width="262" height="166" rx="3" fill="#fffbe8" stroke="#333"/>
+<path d="M286,218 h8 l4,4 v10 h-12 z M294,218 v4 h4" fill="#fff" stroke="#555"/>
+<text x="48" y="226" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«artifact»</text>
+<text x="48" y="241" font-size="12" font-weight="bold" text-anchor="start" fill="#111">Firmware  main/main.c</text>
+<text x="48" y="257" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">ESP-IDF 6.0, C</text>
+<text x="48" y="271" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">I2S Stereo 16 kHz, 24 → 16 Bit</text>
+<text x="48" y="285" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">+18 dB digital (GAIN_SHIFT 13)</text>
+<text x="48" y="299" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Blöcke à 1024 Frames, Header REA1</text>
+<text x="48" y="313" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">publiziert robustear/&lt;id&gt;/</text>
+<text x="48" y="327" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">   audio · level (4 Hz) · status (LWT)</text>
+<text x="48" y="341" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">keine Filterung auf dem ESP32</text>
+<polygon points="30,480 42,468 172,468 160,480" fill="#d9e3f3" stroke="#333"/>
+<polygon points="160,480 172,468 172,544 160,556" fill="#c4d2ea" stroke="#333"/>
+<rect x="30" y="480" width="130" height="76" fill="#eef3fb" stroke="#333"/>
+<text x="38" y="496" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="38" y="512" font-size="13" font-weight="bold" text-anchor="start" fill="#111">INMP441 Mic 1</text>
+<text x="38" y="545" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">L/R = GND → links</text>
+<polygon points="190,480 202,468 332,468 320,480" fill="#d9e3f3" stroke="#333"/>
+<polygon points="320,480 332,468 332,544 320,556" fill="#c4d2ea" stroke="#333"/>
+<rect x="190" y="480" width="130" height="76" fill="#eef3fb" stroke="#333"/>
+<text x="198" y="496" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="198" y="512" font-size="13" font-weight="bold" text-anchor="start" fill="#111">INMP441 Mic 2</text>
+<text x="198" y="545" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">L/R = 3V3 → rechts</text>
+<path d="M95,480 L95,390" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M255,480 L255,390" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="175" y="430" font-size="10.5" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">I2S, ein Bus</text>
+<text x="175" y="443" font-size="10.5" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">BCLK 3 · WS 5 · SD 4</text>
+<polygon points="370,66 382,54 1152,54 1140,66" fill="#d9e3f3" stroke="#333"/>
+<polygon points="1140,66 1152,54 1152,848 1140,860" fill="#c4d2ea" stroke="#333"/>
+<rect x="370" y="66" width="770" height="794" fill="#eef3fb" stroke="#333"/>
+<text x="378" y="82" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="378" y="98" font-size="13" font-weight="bold" text-anchor="start" fill="#111">Raspberry Pi  (192.168.1.55, Raspberry Pi OS)</text>
+<rect x="390" y="104" width="730" height="526" rx="6" fill="#f4fbf4" stroke="#333" stroke-dasharray="8,4"/>
+<text x="398" y="121" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«executionEnvironment»  Docker Engine</text>
+<text x="905" y="520" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555">mosquitto, influxdb, grafana:</text>
+<text x="905" y="535" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555">  bestehender Stack des Pi</text>
+<text x="905" y="550" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555">robustear-*, trainer, record:</text>
+<text x="905" y="565" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555">  docker-compose.pi.yml</text>
+<text x="905" y="580" font-size="10.5" font-weight="normal" text-anchor="start" fill="#555">  (Projekt robustear-app)</text>
+<rect x="410" y="150" width="210" height="100" rx="3" fill="#ffffff" stroke="#333"/>
+<path d="M602,156 h8 l4,4 v10 h-12 z M610,156 v4 h4" fill="#fff" stroke="#555"/>
+<text x="416" y="164" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="416" y="179" font-size="12" font-weight="bold" text-anchor="start" fill="#111">mosquitto</text>
+<text x="416" y="195" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Eclipse Mosquitto (MQTT-Broker)</text>
+<text x="416" y="209" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Port 1883</text>
+<text x="416" y="223" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Topics robustear/#</text>
+<rect x="660" y="150" width="200" height="100" rx="3" fill="#ffffff" stroke="#333"/>
+<path d="M842,156 h8 l4,4 v10 h-12 z M850,156 v4 h4" fill="#fff" stroke="#555"/>
+<text x="666" y="164" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="666" y="179" font-size="12" font-weight="bold" text-anchor="start" fill="#111">robustear-bridge2</text>
+<text x="666" y="195" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">bridge.py</text>
+<text x="666" y="209" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">MQTT → InfluxDB</text>
+<text x="666" y="223" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">legt Audio-Bucket an</text>
+<rect x="900" y="150" width="200" height="100" rx="3" fill="#ffffff" stroke="#333"/>
+<path d="M1082,156 h8 l4,4 v10 h-12 z M1090,156 v4 h4" fill="#fff" stroke="#555"/>
+<text x="906" y="164" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="906" y="179" font-size="12" font-weight="bold" text-anchor="start" fill="#111">influxdb  2.9</text>
+<text x="906" y="195" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Port 8086, Org meine_org</text>
+<text x="906" y="209" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">robustear_ml (30 Tage):</text>
+<text x="906" y="223" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  Live-Ergebnisse, Eval, Reviews</text>
+<text x="906" y="243" font-size="10.5" font-weight="bold" text-anchor="start" fill="#1a7f45">robustear_ml_audio (7 T): FLAC</text>
+<rect x="410" y="290" width="210" height="180" rx="3" fill="#e8f6ee" stroke="#333"/>
+<path d="M602,296 h8 l4,4 v10 h-12 z M610,296 v4 h4" fill="#fff" stroke="#555"/>
+<text x="416" y="304" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="416" y="319" font-size="12" font-weight="bold" text-anchor="start" fill="#111">robustear-ml</text>
+<text x="416" y="335" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">live.py: Ringpuffer je ESP32,</text>
+<text x="416" y="349" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  Filter (dsp.py) + LiteRT-Inferenz</text>
+<text x="416" y="363" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  alle 250 ms → prediction</text>
+<text x="416" y="377" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">clipstore.py: auffällige Fenster</text>
+<text x="416" y="391" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  als FLAC → robustear/&lt;id&gt;/clip</text>
+<text x="416" y="405" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">models/*.tflite (raw, light,</text>
+<text x="416" y="419" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  strong, transfer)</text>
+<text x="416" y="433" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">HTTP :8000  /model  /clips  /review</text>
+<rect x="660" y="290" width="200" height="100" rx="3" fill="#ffffff" stroke="#333"/>
+<path d="M842,296 h8 l4,4 v10 h-12 z M850,296 v4 h4" fill="#fff" stroke="#555"/>
+<text x="666" y="304" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="666" y="319" font-size="12" font-weight="bold" text-anchor="start" fill="#111">robustear-sensehat</text>
+<text x="666" y="335" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">sensehat.py</text>
+<text x="666" y="349" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">LED: Klasse + Modell</text>
+<text x="666" y="363" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Joystick → control/model</text>
+<text x="666" y="377" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Sensoren → pi/env</text>
+<rect x="900" y="290" width="200" height="100" rx="3" fill="#ffffff" stroke="#333"/>
+<path d="M1082,296 h8 l4,4 v10 h-12 z M1090,296 v4 h4" fill="#fff" stroke="#555"/>
+<text x="906" y="304" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="906" y="319" font-size="12" font-weight="bold" text-anchor="start" fill="#111">grafana</text>
+<text x="906" y="335" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Port 3000</text>
+<text x="906" y="349" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Dashboard robustear.json</text>
+<text x="906" y="363" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Live-Block je ESP32 ($device)</text>
+<rect x="410" y="510" width="210" height="104" rx="3" fill="#ffffff" stroke="#333" stroke-dasharray="6,4"/>
+<path d="M602,516 h8 l4,4 v10 h-12 z M610,516 v4 h4" fill="#fff" stroke="#555"/>
+<text x="416" y="524" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="416" y="539" font-size="12" font-weight="bold" text-anchor="start" fill="#111">trainer  (Profil train)</text>
+<text x="416" y="555" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Image robustear/trainer (TF 2.20)</text>
+<text x="416" y="569" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">train · train_transfer (YAMNet)</text>
+<text x="416" y="583" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">lernkurve · evaluate</text>
+<text x="416" y="597" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">→ MQTT ml/eval, ml/lernkurve</text>
+<rect x="660" y="510" width="200" height="104" rx="3" fill="#ffffff" stroke="#333" stroke-dasharray="6,4"/>
+<path d="M842,516 h8 l4,4 v10 h-12 z M850,516 v4 h4" fill="#fff" stroke="#555"/>
+<text x="666" y="524" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«container»</text>
+<text x="666" y="539" font-size="12" font-weight="bold" text-anchor="start" fill="#111">record  (bei Bedarf)</text>
+<text x="666" y="555" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Image robustear/app</text>
+<text x="666" y="569" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">record.py: abonniert audio,</text>
+<text x="666" y="583" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">schreibt 1.5-s-Clips je Label</text>
+<text x="666" y="597" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">(--device + = alle ESP32)</text>
+<rect x="410" y="660" width="450" height="92" rx="3" fill="#fffbe8" stroke="#333"/>
+<path d="M842,666 h8 l4,4 v10 h-12 z M850,666 v4 h4" fill="#fff" stroke="#555"/>
+<text x="416" y="674" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«artifact»</text>
+<text x="416" y="689" font-size="12" font-weight="bold" text-anchor="start" fill="#111">Dateisystem  ~/Downloads/robustear-pi  (Volumes)</text>
+<text x="416" y="705" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">data/raw/&lt;klasse&gt;/*.wav  – Trainingsdaten (WAV, Stereo, 16 kHz) + data/split.json</text>
+<text x="416" y="719" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">models/*.tflite + *.json  ·  results/ (eval.md, Lernkurve)</text>
+<polygon points="900,676 912,664 1127,664 1115,676" fill="#d9e3f3" stroke="#333"/>
+<polygon points="1115,676 1127,664 1127,780 1115,792" fill="#c4d2ea" stroke="#333"/>
+<rect x="900" y="676" width="215" height="116" fill="#eef3fb" stroke="#333"/>
+<text x="908" y="692" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="908" y="708" font-size="13" font-weight="bold" text-anchor="start" fill="#111">Sense HAT</text>
+<text x="908" y="728" font-size="11" font-weight="normal" text-anchor="start" fill="#111">LED-Matrix 8×8</text>
+<text x="908" y="743" font-size="11" font-weight="normal" text-anchor="start" fill="#111">Joystick (Modellwahl)</text>
+<text x="908" y="758" font-size="11" font-weight="normal" text-anchor="start" fill="#111">Temperatur · Feuchte · Druck</text>
+<polygon points="1180,70 1192,58 1402,58 1390,70" fill="#d9e3f3" stroke="#333"/>
+<polygon points="1390,70 1402,58 1402,162 1390,174" fill="#c4d2ea" stroke="#333"/>
+<rect x="1180" y="70" width="210" height="104" fill="#eef3fb" stroke="#333"/>
+<text x="1188" y="86" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="1188" y="102" font-size="13" font-weight="bold" text-anchor="start" fill="#111">PC (Windows, optional)</text>
+<rect x="1190" y="110" width="190" height="56" rx="3" fill="#fffbe8" stroke="#333"/>
+<text x="1196" y="124" font-size="10" font-weight="normal" text-anchor="start" fill="#555" font-style="italic">«artifact»</text>
+<text x="1196" y="139" font-size="12" font-weight="bold" text-anchor="start" fill="#111">robustear_pc.py</text>
+<text x="1196" y="155" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">monitor · geraete · analyze</text>
+<polygon points="1180,290 1192,278 1402,278 1390,290" fill="#d9e3f3" stroke="#333"/>
+<polygon points="1390,290 1402,278 1402,448 1390,460" fill="#c4d2ea" stroke="#333"/>
+<rect x="1180" y="290" width="210" height="170" fill="#eef3fb" stroke="#333"/>
+<text x="1188" y="306" font-size="11" font-weight="normal" text-anchor="start" fill="#444" font-style="italic">«device»</text>
+<text x="1188" y="322" font-size="13" font-weight="bold" text-anchor="start" fill="#111">Browser (Benutzer)</text>
+<text x="1188" y="342" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Grafana-Dashboard</text>
+<text x="1188" y="356" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  Klasse, Konfidenz, Pegel,</text>
+<text x="1188" y="370" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  Testergebnis aktives Modell</text>
+<text x="1188" y="384" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Prüfseite /clips:</text>
+<text x="1188" y="398" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  anhören, richtig/falsch,</text>
+<text x="1188" y="412" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  als Trainingsclip speichern</text>
+<text x="1188" y="426" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Modellwahl /model/&lt;name&gt;</text>
+<path d="M332,200 L410,200" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="371" y="193" font-size="10.5" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">MQTT</text>
+<path d="" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="371" y="222" font-size="10" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">WLAN, QoS 1</text>
+<path d="M620,200 L660,200" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#as)"/>
+<path d="M860,200 L900,200" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="880" y="193" font-size="10" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">write</text>
+<path d="M515,250 L515,290" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#as)"/>
+<path d="" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="418" y="278" font-size="10" text-anchor="start" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">audio ↓   prediction, clip ↑</text>
+<path d="M600,290 L600,270 L950,270 L950,250" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="760" y="266" font-size="10.5" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">Flux: Ausschnitte lesen</text>
+<path d="M620,238 L680,290" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#as)"/>
+<path d="M1000,290 L1000,250" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="1018" y="276" font-size="10" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">Flux</text>
+<path d="M860,340 L878,340 L878,740 L900,740" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#as)"/>
+<path d="" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="884" y="656" font-size="10" text-anchor="start" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">I2C / GPIO</text>
+<path d="M1180,340 L1100,340" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="1140" y="332" font-size="10" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">HTTP :3000</text>
+<path d="M1180,440 L620,440" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="940" y="434" font-size="10.5" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">HTTP :8000  (/clips, /model)</text>
+<path d="M1180,140 L1150,140 L1150,136 L515,136 L515,150" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="860" y="131" font-size="10.5" text-anchor="middle" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">MQTT (audio, prediction)</text>
+<path d="M470,614 L470,660" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#as)"/>
+<path d="" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="476" y="641" font-size="10" text-anchor="start" fill="#0b4f9c" paint-order="stroke" stroke="#fff" stroke-width="3">Volume</text>
+<path d="M760,614 L760,660" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<path d="M410,400 L400,400 L400,706 L410,706" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)" marker-start="url(#as)"/>
+<rect x="30" y="600" width="315" height="260" rx="4" fill="#fafafa" stroke="#999"/>
+<text x="40" y="620" font-size="12" font-weight="bold" text-anchor="start" fill="#111">Legende</text>
+<rect x="42" y="632" width="22" height="14" fill="#eef3fb" stroke="#333"/>
+<text x="72" y="644" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">«device» Knoten (Hardware)</text>
+<rect x="42" y="654" width="22" height="14" fill="#f4fbf4" stroke="#333" stroke-dasharray="4,2"/>
+<text x="72" y="666" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">«executionEnvironment» Docker</text>
+<rect x="42" y="676" width="22" height="14" fill="#ffffff" stroke="#333"/>
+<text x="72" y="688" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">«container» dauerhaft (gestrichelt: bei Bedarf)</text>
+<rect x="42" y="698" width="22" height="14" fill="#e8f6ee" stroke="#333"/>
+<text x="72" y="710" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">ML-Dienst (Live-Erkennung + Prüfseite)</text>
+<rect x="42" y="720" width="22" height="14" fill="#fffbe8" stroke="#333"/>
+<text x="72" y="732" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">«artifact» Software / Dateien</text>
+<path d="M42,750 L64,750" fill="none" stroke="#333" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="72" y="754" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Kommunikationspfad (Protokoll)</text>
+<text x="40" y="780" font-size="11.5" font-weight="bold" text-anchor="start" fill="#111">Datenhaltung</text>
+<text x="40" y="797" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Trainingsdaten  → WAV-Dateien (data/raw)</text>
+<text x="40" y="811" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Live-Ergebnisse → InfluxDB robustear_ml</text>
+<text x="40" y="825" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">Audio zu auffälligen Vorhersagen</text>
+<text x="40" y="839" font-size="10.5" font-weight="normal" text-anchor="start" fill="#111">  → InfluxDB robustear_ml_audio (FLAC, 7 T)</text>
+</svg>
