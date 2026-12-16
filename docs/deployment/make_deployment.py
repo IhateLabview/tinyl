@@ -70,20 +70,18 @@ node(30, 150, 290, 240, "device", "ESP32-S3 (XIAO)  × 2")
 lines(38, 200, ["esp32s3-01, esp32s3-02 (menuconfig)"], size=11)
 box(42, 212, 262, 166, "artifact", "Firmware  main/main.c", [
     "ESP-IDF 6.0, C",
-    "I2S Stereo 16 kHz, 24 → 16 Bit",
+    "I2S 16 kHz, 24 → 16 Bit, L = Mikrofon",
     "+18 dB digital (GAIN_SHIFT 13)",
     "Blöcke à 1024 Frames, Header REA1",
     "publiziert robustear/<id>/",
     "   audio · level (4 Hz) · status (LWT)",
     "keine Filterung auf dem ESP32",
 ], fill=C_ART)
-node(30, 480, 130, 76, "device", "INMP441 Mic 1")
-text(38, 545, "L/R = GND → links", 10.5)
-node(190, 480, 130, 76, "device", "INMP441 Mic 2")
-text(198, 545, "L/R = 3V3 → rechts", 10.5)
-path([(95, 480), (95, 390)], arrow="end")
-path([(255, 480), (255, 390)], arrow="end")
-path([], "I2S, ein Bus\nBCLK 3 · WS 5 · SD 4", 175, 430)
+node(30, 480, 290, 92, "device", "INMP441  × 2  (1 pro ESP32)")
+lines(38, 530, ["L/R = GND → linker Kanal", "rechter Kanal frei (wird als 0 gesendet", "und automatisch übersprungen)"], size=10.5, gap=14)
+path([(175, 480), (175, 390)], arrow="end")
+path([], "I2S  (1 : 1)", 185, 428, anchor="start")
+path([], "BCLK 3 · WS 5 · SD 4", 185, 442, anchor="start", size=10)
 
 # ------------------------------------------------------------------ Raspberry Pi
 node(370, 66, 770, 794, "device", "Raspberry Pi  (192.168.1.55, Raspberry Pi OS)")
@@ -116,8 +114,8 @@ box(900, 290, 200, 100, "container", "grafana", ["Port 3000", "Dashboard robuste
 box(410, 510, 210, 104, "container", "trainer  (Profil train)", [
     "Image robustear/trainer (TF 2.20)",
     "train · train_transfer (YAMNet)",
-    "lernkurve · evaluate",
-    "→ MQTT ml/eval, ml/lernkurve",
+    "evaluate: Modellvergleich",
+    "→ MQTT ml/eval",
 ], dashed=True)
 box(660, 510, 200, 104, "container", "record  (bei Bedarf)", [
     "Image robustear/app",
@@ -127,8 +125,8 @@ box(660, 510, 200, 104, "container", "record  (bei Bedarf)", [
 ], dashed=True)
 
 box(410, 660, 450, 92, "artifact", "Dateisystem  ~/Downloads/robustear-pi  (Volumes)", [
-    "data/raw/<klasse>/*.wav  – Trainingsdaten (WAV, Stereo, 16 kHz) + data/split.json",
-    "models/*.tflite + *.json  ·  results/ (eval.md, Lernkurve)",
+    "data/raw/<klasse>/*.wav  – Trainingsdaten (WAV, 16 kHz, Mikrofon links) + data/split.json",
+    "models/*.tflite + *.json  ·  results/ (eval.md)",
 ], fill=C_ART)
 node(900, 676, 215, 116, "device", "Sense HAT")
 lines(908, 728, ["LED-Matrix 8×8", "Joystick (Modellwahl)", "Temperatur · Feuchte · Druck"], size=11)

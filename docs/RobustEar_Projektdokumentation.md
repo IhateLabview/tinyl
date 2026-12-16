@@ -10,7 +10,7 @@ tags: [tinl1, edge-ml, esp32, raspberry-pi, mqtt, influxdb, grafana, sensehat]
 # RobustEar – Robuste Geräuscherkennung mit Edge-ML: Rohdaten vs. gefilterte Daten
 
 > [!abstract] Kurzfassung
-> Ein ESP32-S3 nimmt mit I2S-MEMS-Mikrofonen (INMP441) Audio auf und streamt es per MQTT an einen
+> Zwei ESP32-S3 nehmen mit je einem I2S-MEMS-Mikrofon (INMP441, linker Kanal) Audio auf und streamen es per MQTT an einen
 > Raspberry Pi. Dort laufen in Docker Mosquitto, InfluxDB, Grafana und ein ML-Service. Mit
 > **derselben CNN-Architektur** werden drei Varianten trainiert: **Rohdaten**, **leicht gefiltert**
 > und **stark gefiltert**. Verglichen werden Accuracy, F1-Score, Robustheit gegenüber Störgeräuschen
@@ -32,9 +32,9 @@ tags: [tinl1, edge-ml, esp32, raspberry-pi, mqtt, influxdb, grafana, sensehat]
 2. [[#2 Systemübersicht]]
 3. [[#3 Hardware]]
 4. [[#4 Software und Repository]]
-5. [[#5 Replikation Schritt für Schritt]]
+5. [[#5 Replikation aus dem GitHub-Repository]]
 6. [[#6 Daten aufnehmen]]
-7. [[#7 Training, Lernkurve und Evaluation]]
+7. [[#7 Training und Evaluation]]
 8. [[#8 Live-Betrieb]]
 9. [[#9 Ergebnisse]]
 10. [[#10 Erfüllung der Anforderungen]]
@@ -75,7 +75,7 @@ Vektorversion: [deployment/RobustEar_Deployment.svg](deployment/RobustEar_Deploy
 
 | Knoten («device») | Ausführungsumgebung / Artefakte | Kommunikation |
 |---|---|---|
-| **INMP441 Mic 1 + 2** | – | I2S auf einem Bus (BCLK 3, WS 5, SD 4), L/R-Pin wählt den Kanal |
+| **INMP441 × 2** (eines pro ESP32) | – | I2S (BCLK 3, WS 5, SD 4), L/R-Pin auf GND → **linker Kanal** |
 | **ESP32-S3 (XIAO) × 2** | Firmware `main/main.c` (ESP-IDF 6.0) | MQTT über WLAN (QoS 1) an Mosquitto |
 | **Raspberry Pi** | Docker Engine mit den Containern `mosquitto`, `influxdb`, `grafana` (bestehender Stack) sowie `robustear-bridge2`, `robustear-ml`, `robustear-sensehat` (dauerhaft) und `trainer`, `record` (bei Bedarf); Dateisystem mit `data/`, `models/`, `results/` | MQTT intern, HTTP/Flux zu InfluxDB, Volumes |
 | **Sense HAT** | – | I2C/GPIO zum Container `robustear-sensehat` (privileged) |
@@ -89,50 +89,19 @@ Vektorversion: [deployment/RobustEar_Deployment.svg](deployment/RobustEar_Deploy
 > - **„Filter“ / „Influxdb filter“ → Funktion statt Container.** Gefiltert wird in `dsp.py`, und zwar beim
 >   Training und live jeweils passend zum gewählten Modell. Eine gefilterte Kopie der Daten zu speichern ist
 >   unnötig, weil sich der Filter jederzeit aus den Rohdaten neu berechnen lässt.
-> - **„ML Training“ / „ML Test“** entsprechen den Containern `trainer` (train, evaluate, lernkurve) und
+> - **„ML Training“ / „ML Test“** entsprechen den Containern `trainer` (train, evaluate) und
 >   `robustear-ml` (Live-Erkennung). Die SenseHat-Anbindung läuft über einen eigenen Container.
 
-### 2.2 Datenfluss im Überblick
-
-```mermaid
-flowchart LR
-    subgraph HW["Hardware (Benutzer)"]
-        M1["INMP441 Mic 1<br/>(L/R = GND -> links)"] --> E1["ESP32-S3<br/>esp32s3-01"]
-        M2["INMP441 Mic 2<br/>(L/R = 3V3 -> rechts)"] --> E1
-        E2["ESP32-S3<br/>esp32s3-02 (optional)"]
-        SH["SenseHat<br/>LED, Joystick, Sensoren"]
-    end
-    subgraph PI["Raspberry Pi 192.168.1.55 (Docker)"]
-        MQ["Mosquitto<br/>:1883"]
-        BR["bridge<br/>MQTT -> InfluxDB"]
-        ML["ml<br/>Filter + Live-Erkennung<br/>HTTP :8000"]
-        SE["sensehat"]
-        TR["trainer<br/>(nur bei Bedarf)"]
-        DB[("InfluxDB :8086<br/>robustear_ml: Live-Ergebnisse<br/>robustear_ml_audio: FLAC-Ausschnitte, 7 Tage")]
-        GF["Grafana :3000"]
-        FS[("data/ models/ results/<br/>WAV-Datensatz, Modelle")]
-    end
-    E1 -- "MQTT audio/level/status" --> MQ
-    E2 -- MQTT --> MQ
-    MQ --> BR --> DB --> GF
-    MQ --> ML -- "prediction, clip" --> MQ
-    MQ --> SE
-    SE --- SH
-    TR --- FS
-    ML --- FS
-    GF --> U["Browser"]
-    U -. "Klick: Ausschnitt anhoeren/pruefen" .-> ML
-    ML -. liest Ausschnitte .-> DB
-    PC["PC-Tool<br/>robustear monitor"] -. MQTT .- MQ
-```
+### 2.2 Datenfluss
 
 **Datenfluss:**
-1. Der ESP32 liest beide Mikrofone über einen I2S-Bus (Stereo, 16 kHz, 24 Bit). Er wandelt die Werte in 16 Bit um (+18 dB digitale Verstärkung) und sendet Blöcke à 1024 Frames per MQTT (QoS 1). **Auf dem ESP32 wird nicht gefiltert**, damit alle Varianten aus denselben Rohdaten entstehen.
+1. Jeder ESP32 liest sein Mikrofon über I2S (16 kHz, 24 Bit). Die Firmware überträgt immer zwei Kanäle (L/R); das Mikrofon liegt auf **links**, der rechte Kanal bleibt frei und ist 0. Der ESP32 wandelt die Werte in 16 Bit um (+18 dB digitale Verstärkung) und sendet Blöcke à 1024 Frames per MQTT (QoS 1). **Auf dem ESP32 wird nicht gefiltert**, damit alle Varianten aus denselben Rohdaten entstehen.
 2. Die **bridge** schreibt Pegel, Übertragungsstatistik, Vorhersagen, Messbedingungen und Evaluationsergebnisse in InfluxDB.
 3. Der **ml**-Service puffert pro Gerät 1 s Audio, wendet den Filter des aktiven Modells an und klassifiziert alle 250 ms. Das Ergebnis sendet er auf `robustear/<id>/prediction`.
 4. Bei auffälligen Fenstern (Klasse erkannt, Modell unsicher oder laut, aber „hintergrund“) schickt **ml** zusätzlich genau das 1-s-Fenster, das das Modell bekommen hat, **verlustfrei als FLAC** auf `robustear/<id>/clip`. Die bridge legt es in InfluxDB ab (siehe [[#8.1 Falsche Vorhersagen prüfen]]).
 5. **sensehat** zeigt die Klasse auf der LED-Matrix, liest den Joystick (Modellwahl) und die Umweltsensoren.
-6. **Grafana** zeigt alles live an.
+6. **Grafana** zeigt alles live an. Ein Klick auf eine Vorhersage öffnet die Prüfseite des ML-Dienstes mit dem zugehörigen Audio.
+7. **Modellwechsel:** Joystick, Grafana-Link oder `/model/<name>` schreiben `robustear/control/model` (retained). Der ML-Dienst schaltet um und meldet `robustear/ml/active`, und Grafana zeigt das neue Modell mit seinen Testergebnissen.
 
 > [!note] Aufteilung: Dateien für das Training, Datenbank für den Live-Betrieb
 > - **Trainingsdaten** liegen als **WAV-Dateien auf dem Pi** in `data/raw/<klasse>/`. Ein Dauerstream von
@@ -145,45 +114,7 @@ flowchart LR
 >   was das Modell gehört hat. Verlustbehaftete Formate (MP3/Opus) wären kleiner, würden aber wie ein zusätzlicher
 >   Filter wirken und den Vergleich „roh vs. gefiltert“ verfälschen.
 
-### 2.3 Ablauf einer Live-Erkennung
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant ESP as ESP32
-    participant MQ as Mosquitto
-    participant ML as robustear-ml
-    participant BR as bridge
-    participant DB as InfluxDB
-    participant GF as Grafana / Browser
-    participant SH as SenseHat
-    ESP->>MQ: robustear/ID/audio (1024 Frames, ~15.6/s)
-    MQ->>ML: Audioblock -> Ringpuffer (1.5 s)
-    loop alle 250 ms
-        ML->>ML: 1-s-Fenster, Filter des aktiven Modells, Log-Mel, TFLite
-        ML->>MQ: robustear/ID/prediction (Klasse, Konfidenz, Latenz)
-        MQ->>BR: prediction
-        BR->>DB: Measurement prediction [device, model]
-        MQ->>SH: prediction -> Farbe auf der LED-Matrix
-        opt auffällig (erkannt / unsicher / laut)
-            ML->>MQ: robustear/ID/clip (FLAC, Base64)
-            MQ->>BR: clip
-            BR->>DB: audio_clip (Metadaten) + audio (Bucket _audio)
-        end
-    end
-    GF->>DB: Flux-Abfragen (1 s Refresh)
-    GF->>ML: Klick: /clips?dev=..&t=..
-    ML->>DB: Ausschnitt lesen -> WAV im Browser
-    GF->>ML: /review (richtig/falsch)
-    ML->>MQ: robustear/ml/review
-    MQ->>BR: review
-    BR->>DB: Measurement review
-```
-
-Modellwechsel: Joystick oder `/model/<name>` → `robustear/control/model` (retained) → der ML-Dienst schaltet um
-und meldet `robustear/ml/active` → Grafana zeigt das neue Modell mit seinen Testergebnissen.
-
-### 2.4 MQTT-Topics
+### 2.3 MQTT-Topics
 
 | Topic | Von → an | Inhalt |
 |---|---|---|
@@ -194,19 +125,17 @@ und meldet `robustear/ml/active` → Grafana zeigt das neue Modell mit seinen Te
 | `robustear/control/model` | Joystick/HTTP → ml | aktives Modell (retained) |
 | `robustear/ml/active` | ml → alle | Rückmeldung aktives Modell |
 | `robustear/ml/eval` | evaluate → bridge | Vergleichsergebnisse |
-| `robustear/ml/lernkurve` | lernkurve → bridge | Ergebnis vs. Datenmenge |
 | `robustear/pi/env` | sensehat → bridge | Temperatur, Feuchte, Druck, CPU-Temperatur |
 | `robustear/<id>/clip` | ml → bridge | Audio-Ausschnitt zu einer Vorhersage: FLAC (Base64), Klasse, Konfidenz, Grund |
 | `robustear/ml/review` | ml (Prüfseite) → bridge | Prüfergebnis: vorhergesagt, tatsächlich, richtig 1/0 |
 
-### 2.5 InfluxDB-Measurements (Bucket `robustear_ml`)
+### 2.4 InfluxDB-Measurements (Bucket `robustear_ml`)
 
 | Measurement | Tags | Felder |
 |---|---|---|
 | `prediction` | device, model | class, confidence, p_<klasse>, latency_ms, rms_db |
 | `active_model` | – | model, available |
 | `model_eval` | model, snr | accuracy, f1, robustness, latency_ms, n_test |
-| `learning_curve` | model, n_clips | accuracy, acc_std, f1, acc_10db, acc_0db |
 | `audio_clip` | device, model, reason | class, confidence, rms_db, bytes |
 | `review` | device, model | predicted, truth, correct |
 | `level`, `stream`, `esp_status`, `env` | device / source | Pegel, Übertragung, online, Messbedingungen |
@@ -220,27 +149,34 @@ Bucket **`robustear_ml_audio`** (legt die bridge selbst an, Aufbewahrung 7 Tage)
 
 | Teil | Anzahl | Bemerkung |
 |---|---|---|
-| Seeed XIAO ESP32-S3 | 1–2 | Firmware mit ESP-IDF v6.0 |
-| INMP441 I2S-MEMS-Mikrofon | 2 | linker und rechter Kanal auf **einem** I2S-Bus |
+| Seeed XIAO ESP32-S3 | 2 | Firmware mit ESP-IDF v6.0, Geräte-IDs `esp32s3-01` und `esp32s3-02` |
+| INMP441 I2S-MEMS-Mikrofon | 2 | **eines pro ESP32**, jeweils auf dem linken Kanal |
 | Raspberry Pi (4/5, 64-Bit-OS) | 1 | Docker |
 | Raspberry Pi SenseHat | 1 | LED-Matrix 8×8, Joystick, Temperatur-, Feuchte- und Drucksensor |
-| Widerstand 100 kΩ | 1 | Pulldown an der gemeinsamen SD-Leitung (falls nicht auf dem Breakout) |
 
-### Verdrahtung (beide Mikrofone am selben Bus)
+### Verdrahtung (je ESP32 ein Mikrofon, linker Kanal)
 
-| INMP441 | Mikrofon 1 | Mikrofon 2 | ESP32-S3 |
-|---|---|---|---|
-| VDD | 3V3 | 3V3 | 3V3 |
-| GND | GND | GND | GND |
-| SCK | ● | ● | **GPIO 3** (BCLK) |
-| WS | ● | ● | **GPIO 5** (WS) |
-| SD | ● | ● | **GPIO 4** (DIN), gemeinsame Leitung |
-| **L/R** | **GND** → linker Kanal | **3V3** → rechter Kanal | – |
+Beide ESP32 sind gleich verdrahtet:
 
-> [!tip] Warum funktioniert die gemeinsame SD-Leitung?
-> Jedes Mikrofon sendet nur in seiner Hälfte des WS-Takts und ist in der anderen Hälfte hochohmig.
-> Ein nicht angeschlossenes Mikrofon zeigt sich als Kanal mit **exakt 0**. Das PC-Tool, Grafana
-> und der Selbsttest der Firmware machen das sichtbar.
+| INMP441 | ESP32-S3 |
+|---|---|
+| VDD | 3V3 |
+| GND | GND |
+| SCK | **GPIO 3** (BCLK) |
+| WS | **GPIO 5** (WS) |
+| SD | **GPIO 4** (DIN) |
+| **L/R** | **GND** → Mikrofon sendet auf dem **linken Kanal** |
+
+> [!info] Ein Mikrofon pro ESP32 statt zwei an einem
+> Geplant waren zwei Mikrofone an **einem** ESP32 (links und rechts auf demselben I2S-Bus). Umgesetzt ist
+> **ein Mikrofon pro ESP32, zwei ESP32**. Beide nehmen gleichzeitig dasselbe Geräusch auf, aus zwei Positionen.
+> - Die Firmware sendet weiterhin Stereo; der **rechte Kanal ist leer (exakt 0)**.
+> - Training, Evaluation und Live-Erkennung erkennen den leeren Kanal und **überspringen ihn automatisch**.
+>   Gerechnet wird pro ESP32 nur mit dem linken Kanal.
+> - Die Datenmenge verdoppelt sich trotzdem: Jede Aufnahme liefert eine Datei pro ESP32. Gleichzeitige Aufnahmen
+>   beider Geräte bleiben bei der Train/Test-Aufteilung zusammen.
+> - Ein zweites Mikrofon am selben ESP32 wäre ohne Firmware-Änderung möglich: SD parallel auf GPIO 4,
+>   L/R auf **3V3** (→ rechter Kanal), 100-kΩ-Pulldown an SD.
 
 > [!warning] Kühlung
 > Der SenseHat sitzt direkt über der CPU. Beim Training wurden **~90 °C** gemessen, ab 85 °C drosselt
@@ -271,7 +207,6 @@ tinyl/
 │   │   ├── record.py         Aufnahme-Tool (alle ESP32 gleichzeitig)
 │   │   ├── train.py          Training raw/light/strong
 │   │   ├── train_transfer.py Bonus: YAMNet Transfer Learning
-│   │   ├── lernkurve.py      Modelle mit wachsender Datenmenge
 │   │   ├── evaluate.py       Vergleich Accuracy/F1/Robustheit/Latenz
 │   │   ├── live.py           ML-Dienst: Live-Erkennung + HTTP-API :8000 (/model, /clips, /review)
 │   │   ├── clipstore.py      Audio-Ausschnitte: FLAC kodieren, aus InfluxDB lesen
@@ -289,65 +224,112 @@ Auf dem Pi liegt `robustear-pi/` unter `~/Downloads/robustear-pi`. **Nicht im Gi
 
 ---
 
-## 5 Replikation Schritt für Schritt
+## 5 Replikation aus dem GitHub-Repository
+
+Alles, was zum Nachbauen nötig ist, liegt im Repository **https://github.com/IhateLabview/tinyl** (Branch `main`).
+**Nicht** im Repository und deshalb beim Nachbauen selbst zu erzeugen: `.env` (Passwörter, Token), `data/` (Aufnahmen),
+`models/` (trainierte Modelle) und `results/` (Auswertungen).
 
 > [!info] Wo läuft welcher Befehl?
-> Befehle mit `C:\...` laufen in **PowerShell auf dem PC**. Befehle mit `docker`, `~/...` oder `python3` laufen
-> **auf dem Pi** (PuTTY/SSH). In PowerShell lokale Programme immer mit `.\` starten, z. B. `.\robustear`.
+> Befehle mit `C:\...` oder `.\` laufen in **PowerShell auf dem PC**. Befehle mit `docker`, `~/...`, `git` auf dem Pi
+> oder `python3` laufen **auf dem Pi** (PuTTY/SSH).
 
-### 5.1 Raspberry Pi vorbereiten (einmalig)
+### 5.1 Welche Dateien werden wo verwendet?
+
+| Im Repository | Wohin | Wofür |
+|---|---|---|
+| `CMakeLists.txt`, `main/main.c`, `main/CMakeLists.txt`, `main/Kconfig.projbuild`, `main/idf_component.yml`, `dependencies.lock`, `sdkconfig.defaults` | **PC** mit ESP-IDF → geflasht auf **jeden ESP32** | Firmware: I2S, Verstärkung, MQTT, Einstellungen in menuconfig |
+| `.devcontainer/`, `.vscode/`, `.clangd`, `sdkconfig.ci` | PC (optional) | Entwicklungsumgebung VS Code / Build-Test, für den Betrieb nicht nötig |
+| **`robustear-pi/`** | **Raspberry Pi** | alles, was auf dem Pi läuft |
+| ├ `docker-compose.pi.yml` | Pi | Variante B: nur die RobustEar-Dienste (Mosquitto, InfluxDB, Grafana laufen schon) – **so im Projekt eingesetzt** |
+| ├ `docker-compose.yml` | Pi | Variante A: kompletter Stack inkl. Mosquitto, InfluxDB, Grafana |
+| ├ `.env.example` | Pi → kopieren nach `.env` | Zugangsdaten, Bucket, Einstellungen (`AUDIO_STORE` …) |
+| ├ `ml/Dockerfile`, `ml/requirements.txt` | Pi, wird gebaut zu Image **`robustear/app`** | Container `robustear-ml`, `robustear-bridge2`, `robustear-sensehat`, `record` |
+| ├ `ml/Dockerfile.train`, `ml/requirements-train.txt` | Pi, wird gebaut zu Image **`robustear/trainer`** | Training, Transfer Learning, Evaluation (TensorFlow) |
+| ├ `ml/robustear/*.py` | in beide Images | der gesamte Python-Code (Filter, Modelle, Dienste) |
+| ├ `mosquitto/mosquitto.conf` | Pi (nur Variante A) | Broker-Konfiguration |
+| ├ `grafana/provisioning/`, `grafana/dashboards/robustear.json` | Pi → Grafana | Datenquelle InfluxDB + Dashboard |
+| ├ `grafana/make_dashboard.py` | Pi oder PC (optional) | erzeugt `robustear.json` neu |
+| ├ `tools/setup_existing.py`, `tools/inspect_existing.sh` | Pi (Variante B) | Bucket, Grafana-Datenquelle und Dashboard im bestehenden Stack einrichten |
+| ├ `tools/live.py`, `tools/live.sh` | Pi | Live-Anzeige in der Konsole |
+| ├ `config/classes.example.json` | Pi (optional) → `config/classes.json` | eigene LED-Farben |
+| └ `models/`, `results/` (leer) | Pi | werden beim Training gefüllt; `data/` entsteht bei der ersten Aufnahme |
+| `pc/robustear_pc.py`, `pc/robustear.bat`, `pc/requirements.txt`, `pc/.env.example` | **PC** (optional) | Live-Monitor mit Ton, Geräte finden, WAV prüfen |
+| `docs/` | – | diese Dokumentation, Deployment-Diagramm |
+| `pi/`, `ml/` (im Hauptordner) | – | ältere Vorversionen, **nicht verwenden** |
+
+### 5.2 Raspberry Pi vorbereiten (einmalig)
 ```bash
 curl -fsSL https://get.docker.com | sh
 sudo usermod -aG docker $USER          # danach ab- und wieder anmelden
+sudo apt install -y git
 sudo raspi-config nonint do_i2c 0      # I2C fuer den SenseHat
 sudo reboot
 ```
 Kontrolle: `cat /sys/class/graphics/fb*/name` muss `RPi-Sense FB` enthalten.
 Falls nicht: in `/boot/firmware/config.txt` die Zeile `dtoverlay=rpi-sense` ergänzen.
 
-### 5.2 Grundstack (Mosquitto, InfluxDB, Grafana)
-**Variante A, ohne bestehenden Stack:**
+### 5.3 Repository auf den Pi holen
 ```bash
-cd ~/Downloads/robustear-pi
+cd ~
+git clone https://github.com/IhateLabview/tinyl.git
+cd ~/tinyl/robustear-pi
+```
+
+> [!warning] Privates Repository
+> Ist das Repository privat, fragt `git clone` nach Benutzername und Passwort. Als Passwort einen **Personal Access
+> Token** eingeben (GitHub → Settings → Developer settings → Fine-grained tokens, Recht *Contents: Read-only*).
+> Alternative ohne Token: auf dem PC unter *Code → Download ZIP* herunterladen, entpacken und den Ordner
+> `robustear-pi` per `scp -r` auf den Pi kopieren.
+
+> [!note] Pfade in dieser Dokumentation
+> Im Projekt liegt der Ordner auf dem Pi unter `~/Downloads/robustear-pi` (per `scp` kopiert). Nach `git clone`
+> ist es `~/tinyl/robustear-pi`. Die Befehle sind sonst identisch.
+
+### 5.4 Dienste starten
+**Variante A, ohne bestehenden Stack** (alles neu):
+```bash
 cp .env.example .env && nano .env      # Passwoerter + INFLUX_TOKEN setzen
 docker compose up -d --build
+docker compose --profile train build trainer
 ```
-**Variante B, Mosquitto, InfluxDB und Grafana laufen schon (so im Projekt eingesetzt):**
+**Variante B, Mosquitto, InfluxDB und Grafana laufen schon** (so im Projekt eingesetzt):
 ```bash
-cd ~/Downloads/robustear-pi
 sh tools/inspect_existing.sh           # zeigt Token, Org, Bucket des bestehenden Stacks
 cp .env.example .env && nano .env      # INFLUX_TOKEN, INFLUX_ORG=meine_org, INFLUX_BUCKET=robustear_ml,
                                        # GRAFANA_USER / GRAFANA_PASSWORD
 python3 tools/setup_existing.py        # Bucket + Grafana-Datenquelle + Dashboard
 docker compose -f docker-compose.pi.yml up -d --build
 docker compose -f docker-compose.pi.yml --profile train build trainer
+docker logs robustear-bridge2 2>&1 | grep -i bucket   # "Bucket robustear_ml_audio angelegt"
 ```
+Danach im Dashboard (`http://<pi-ip>:3000/d/robustear`) oben die Variable **„Pi-Adresse“** auf die IP des Pi setzen
+und speichern.
 
-Code vom PC auf den Pi kopieren, zum Beispiel nach Änderungen (PowerShell):
-```powershell
-scp -r C:\Users\AndiR\tinlv2\robustear-pi\ml andi@192.168.1.55:~/Downloads/robustear-pi/
-scp -r C:\Users\AndiR\tinlv2\robustear-pi\grafana andi@192.168.1.55:~/Downloads/robustear-pi/
-scp C:\Users\AndiR\tinlv2\robustear-pi\docker-compose.pi.yml andi@192.168.1.55:~/Downloads/robustear-pi/
-```
-Danach auf dem Pi:
+**Später aktualisieren**, wenn auf GitHub etwas geändert wurde:
 ```bash
+cd ~/tinyl && git pull
+cd robustear-pi
 docker compose -f docker-compose.pi.yml up -d --build    # Code steckt im Image -> Rebuild noetig
 python3 tools/setup_existing.py                          # nur wenn sich das Dashboard geaendert hat
-docker logs robustear-bridge2 2>&1 | grep -i bucket      # "Bucket robustear_ml_audio angelegt"
 ```
-Im Dashboard oben die Variable **„Pi-Adresse“** auf `192.168.1.55` setzen und speichern.
 
-### 5.3 ESP32-Firmware
-In VS Code mit der ESP-IDF-Erweiterung oder im ESP-IDF-Terminal:
+### 5.5 ESP32-Firmware
+Auf dem PC das Repository holen (`git clone https://github.com/IhateLabview/tinyl.git` oder ZIP) und den Ordner in
+VS Code mit der **ESP-IDF-Erweiterung (v6.0)** öffnen, oder im ESP-IDF-Terminal:
 ```bash
 idf.py set-target esp32s3
 idf.py menuconfig      # -> "RobustEar Konfiguration"
 idf.py build flash monitor
 ```
+Verwendet werden dabei `CMakeLists.txt`, `main/` und `sdkconfig.defaults`. Die Komponenten aus
+`main/idf_component.yml` lädt ESP-IDF beim ersten Build automatisch. Die Einstellungen landen in `sdkconfig`; diese
+Datei ist absichtlich nicht im Git, weil sie das WLAN-Passwort enthält.
+
 | Einstellung (menuconfig) | Wert |
 |---|---|
-| WLAN SSID / Passwort | eigenes WLAN |
-| MQTT Broker URI | `mqtt://192.168.1.55:1883` |
+| WLAN SSID / Passwort | eigenes WLAN (nur 2.4 GHz) |
+| MQTT Broker URI | `mqtt://<pi-ip>:1883`, im Projekt `mqtt://192.168.1.55:1883` |
 | Geräte-ID | `esp32s3-01`, beim zweiten ESP32 **`esp32s3-02`**. Muss eindeutig sein! |
 | Abtastrate | 16000 |
 | Frames pro Nachricht | 1024 |
@@ -355,23 +337,32 @@ idf.py build flash monitor
 
 Im Serial-Monitor sollte `Verstaerkung +18 dB (Shift 13)` stehen, mit RMS-Werten für L und R über −96 dBFS und `clip=0`.
 
-### 5.4 PC-Werkzeug (optional, Windows)
+### 5.6 PC-Werkzeug (optional, Windows)
 ```powershell
-cd C:\Users\AndiR\tinlv2\pc
+cd <repo>\pc
 py -3.11 -m pip install -r requirements.txt
-copy .env.example .env      # RE_MQTT_HOST=192.168.1.55, RE_DEVICE=esp32s3-01
+copy .env.example .env      # RE_MQTT_HOST=<pi-ip>, RE_DEVICE=esp32s3-01
 .\robustear geraete         # findet alle ESP32 mit ID
 .\robustear monitor         # Live-Fenster + Wiedergabe
 ```
 
-### 5.5 Funktionskontrolle
+### 5.7 Daten und Modelle erzeugen
+Aufnahmen und trainierte Modelle sind nicht auf GitHub und entstehen auf dem Pi:
+1. **Aufnehmen** (Kapitel [[#6 Daten aufnehmen]]): pro Klasse ≥ 30 Aufnahmen → `data/raw/<klasse>/*.wav`
+2. **Trainieren** (Kapitel [[#7 Training und Evaluation]]): `train --variant all`, optional `train_transfer` → `models/*.tflite`
+3. **Evaluieren:** `evaluate` → `results/eval.md` und Grafana-Zeile „Modellvergleich“
+
+Der ML-Dienst lädt neue Modelle automatisch, ohne Neustart.
+
+### 5.8 Funktionskontrolle
 | Was | Wie | Erwartung |
 |---|---|---|
 | ESP32 sendet | `.\robustear geraete` (PC) | Gerät `online`, ~15.6 Blöcke/s |
 | Audio und Pegel | `.\robustear monitor` (PC) | Wellenform, Pegel, 0 verlorene Blöcke |
+| Container laufen | `docker ps` (Pi) | `robustear-ml`, `robustear-bridge2`, `robustear-sensehat` „Up“ |
 | Erkennung | `python3 tools/live.py` (Pi) | Klassenzeilen mit Konfidenz |
-| Dashboard | `http://192.168.1.55:3000/d/robustear` | Live-Block je ESP32 |
-| Modellwahl | Joystick links/rechts oder `http://192.168.1.55:8000` | LED zeigt kurz R/L/S/T, Grafana-Kopf zeigt Modell + Testergebnis |
+| Dashboard | `http://<pi-ip>:3000/d/robustear` | Live-Block je ESP32 |
+| Modellwahl | Joystick links/rechts oder `http://<pi-ip>:8000` | LED zeigt kurz R/L/S/T, Grafana-Kopf zeigt Modell + Testergebnis |
 | Audio-Ausschnitte | ein paarmal klatschen, dann Tabelle „Gespeicherte Audio-Ausschnitte“ | Zeilen mit Grund `erkannt`; Klick spielt das Audio ab |
 
 ---
@@ -383,7 +374,7 @@ Alle Befehle laufen auf dem Pi in `~/Downloads/robustear-pi`:
 docker compose -f docker-compose.pi.yml run --rm ml python -m robustear.record --label klatschen --count 30
 ```
 - Jede Aufnahme dauert **1.5 s**, danach folgen **0.5 s Pause**. Die LED-Matrix ist **rot**, solange aufgenommen wird.
-- Gespeichert wird **roh** als Stereo-WAV in `data/raw/<label>/`. Neue Aufnahmen werden **immer hinzugefügt**, nie überschrieben.
+- Gespeichert wird **roh** als WAV in `data/raw/<label>/` (zwei Kanäle wie vom ESP32 geliefert; der rechte ist leer und wird beim Training übersprungen). Neue Aufnahmen werden **immer hinzugefügt**, nie überschrieben.
 - **Mehrere ESP32** werden automatisch gleichzeitig aufgenommen, eine Datei pro Gerät: `<label>_<zeit>_<nr>__<geraet>.wav`.
 - Optionen: `--countdown 3` (3-2-1 vor jeder Aufnahme), `--pause 0.3`, `--seconds 2`, `--device esp32s3-01`.
 
@@ -403,12 +394,12 @@ docker compose -f docker-compose.pi.yml run --rm ml python -m robustear.record -
 ### Aufteilung Train / Val / Test
 - Aufgeteilt wird **pro Aufnahme**, nicht pro Fenster: ~65 % Train, ~15 % Val, ~20 % Test. Festgehalten wird das in `data/split.json`.
 - **Neue Aufnahmen** werden über einen Hash des Dateinamens fest zugeteilt. Alte Aufnahmen bleiben, wo sie sind, und die Testmenge wächst mit.
-- Gleichzeitige Aufnahmen mehrerer ESP32 und beide Kanäle einer Aufnahme landen **immer im selben Teil**. So gibt es kein Datenleck zwischen Train und Test.
-- **Tote Kanäle** (Mikrofon liefert nur Nullen) werden beim Training, beim Test und live automatisch übersprungen.
+- Gleichzeitige Aufnahmen beider ESP32 landen **immer im selben Teil**. So gibt es kein Datenleck zwischen Train und Test.
+- **Leere Kanäle** (hier der rechte, weil pro ESP32 nur ein Mikrofon auf links angeschlossen ist) werden beim Training, beim Test und live automatisch übersprungen.
 
 ---
 
-## 7 Training, Lernkurve und Evaluation
+## 7 Training und Evaluation
 
 Präfix für alle Befehle auf dem Pi:
 `docker compose -f docker-compose.pi.yml --profile train run --rm trainer` (kurz: `TRAIN`)
@@ -417,25 +408,7 @@ Präfix für alle Befehle auf dem Pi:
 |---|---|---|
 | Live-Modelle trainieren | `TRAIN python -m robustear.train --variant all` | `models/raw|light|strong.tflite`, werden vom ML-Dienst automatisch geladen |
 | Transfer Learning (Bonus) | `TRAIN python -m robustear.train_transfer` | `models/transfer.tflite` (braucht beim ersten Mal Internet für YAMNet) |
-| Lernkurve | `TRAIN python -m robustear.lernkurve` | `results/lernkurve/<zeit>/lernkurve.md`, Grafana-Zeile „Lernkurve“ |
 | Vergleich | `docker compose -f docker-compose.pi.yml run --rm ml python -m robustear.evaluate` | `results/eval.md`, Grafana „Modellvergleich“ |
-
-### Lernkurve: wie viele Daten braucht es?
-Für jede Datenmenge (Standard: 5, 10, 20, 40, 80 … Aufnahmen pro Klasse) und jede Variante wird ein
-**eigenes Modell** trainiert, mit 2 Seeds. Alle Modelle werden auf **derselben Testmenge** geprüft. Die kleinen
-Trainingsmengen sind in den großen enthalten. Optionen:
-
-| Option | Wirkung |
-|---|---|
-| `--sizes 10 25 50 100` | eigene Stufen (Aufnahmen pro Klasse fürs Training) |
-| `--variants light strong` | nur diese Filter |
-| `--seeds 1` | eine Wiederholung statt zwei (halb so lange, aber ohne Streuung) |
-
-Lange Läufe im Hintergrund starten, damit sie auch nach dem Schließen von PuTTY weiterlaufen:
-```bash
-nohup docker compose -f docker-compose.pi.yml --profile train run --rm -T trainer python -m robustear.lernkurve > lernkurve.log 2>&1 &
-tail -f lernkurve.log
-```
 
 ### Transfer Learning (Bonus)
 YAMNet (Google, vortrainiert auf AudioSet: ~2 Mio. Clips, 521 Klassen) wird **eingefroren** und liefert pro
@@ -469,7 +442,7 @@ und TensorFlow dasselbe Ergebnis liefern.
 
 | Werkzeug | Adresse | Wofür |
 |---|---|---|
-| **Grafana-Dashboard** | `http://192.168.1.55:3000/d/robustear` | Hauptansicht. Kopf: aktives Modell + Testergebnis (Accuracy, F1, Robustheit, Latenz) + Anteil live richtig. Pro ESP32: erkannte Klasse (farbig), Konfidenz, Wahrscheinlichkeit je Klasse, Pegel L/R, Zustand (online, Latenz, Verluste), Klassenverlauf (Klick = Audio), Pegelverlauf, Tabelle der Audio-Ausschnitte. Darunter Modellvergleich, Lernkurve, System |
+| **Grafana-Dashboard** | `http://192.168.1.55:3000/d/robustear` | Hauptansicht. Kopf: aktives Modell + Testergebnis (Accuracy, F1, Robustheit, Latenz) + Anteil live richtig. Pro ESP32: erkannte Klasse (farbig), Konfidenz, Wahrscheinlichkeit je Klasse, Pegel L/R, Zustand (online, Latenz, Verluste), Klassenverlauf (Klick = Audio), Pegelverlauf, Tabelle der Audio-Ausschnitte. Darunter Modellvergleich, System |
 | **ML-Dienst: Modellwahl** | `http://192.168.1.55:8000` | große Knöpfe für Rohdaten / leicht / stark / Transfer, zuletzt erkannte Klasse (aktualisiert alle 2 s). Gut fürs Handy |
 | Modell direkt setzen | `http://192.168.1.55:8000/model/raw` (`light`, `strong`, `transfer`) | ein Link pro Modell, z. B. als Lesezeichen |
 | **Prüfseite** | `http://192.168.1.55:8000/clips` | gespeicherte Audio-Ausschnitte der letzten Stunde: Wellenform, abspielen, „richtig“ / „war: …“ markieren, optional als Trainingsaufnahme speichern. Filter nach Gerät und Grund |
@@ -543,8 +516,8 @@ und TensorFlow dasselbe Ergebnis liefern.
 | `unsicher` | Konfidenz < 0.6 | Modell schwankt |
 | `laut` | als hintergrund erkannt, aber ≥ 10 dB über dem Grundrauschen | **verpasstes** Geräusch |
 
-Begrenzung: höchstens 1 Ausschnitt pro Sekunde und 30 pro Minute und Gerät. Größe ~13 KB/s (FLAC, Stereo mit stummem
-Kanal), im ungünstigsten Fall ~0.5 GB pro Tag und Gerät. Nach 7 Tagen löscht InfluxDB die Audiodaten selbst
+Begrenzung: höchstens 1 Ausschnitt pro Sekunde und 30 pro Minute und Gerät. Größe ~13 KB/s (FLAC; der leere rechte
+Kanal kostet fast nichts), im ungünstigsten Fall ~0.5 GB pro Tag und Gerät. Nach 7 Tagen löscht InfluxDB die Audiodaten selbst
 (`AUDIO_RETENTION_DAYS`). Die Metadaten und Prüfergebnisse bleiben im Haupt-Bucket. `AUDIO_STORE=off` schaltet das
 Speichern ab, `all` speichert jedes Fenster.
 
@@ -585,28 +558,14 @@ Die Latenz wurde gemessen, während kein Training lief.
 4. **Latenz:** Alle Modelle liegen weit unter dem Analyseintervall von 250 ms. Rohdaten sind am schnellsten, weil kein Filter gerechnet wird. Transfer Learning ist trotz ~3.7 Mio. Parametern mit 7 ms noch problemlos echtzeitfähig. Das Modell ist aber ~15 MB groß, das CNN ~100 KB, und läuft deshalb nicht auf dem ESP32.
 
 > [!success] Antwort auf die Fragestellung
-> Für diese vier Klassen braucht es **keine Vorverarbeitung**: Das CNN auf Rohdaten ist gleich genau, am robustesten
-> und am schnellsten. Starke Filterung bringt ohne Störung nichts und schadet mit Störung. Transfer Learning
+> Für diese vier Klassen braucht es **keine Vorverarbeitung**: Das CNN auf Rohdaten ist gleich genau, so robust wie
+> Transfer Learning und am schnellsten. Starke Filterung bringt ohne Störung nichts und schadet mit Störung. Transfer Learning
 > lohnt sich, wenn höchste Genauigkeit gefragt ist und Rechenleistung sowie Speicher vorhanden sind.
-
-### 9.2 Lernkurve (Zusatz, Stichprobe)
-Erster Lauf, Rohdaten, Mittel aus 2 Seeds, 116 Testfenster:
-
-| Aufnahmen pro Klasse (Train) | 5 | 10 | 20 | 40 |
-|---|---|---|---|---|
-| Accuracy (raw) | 0.79 | 0.78 | 0.97 | 0.97 |
-| Accuracy bei 10 dB (raw) | 0.38 | 0.30 | 0.69 | 0.73 |
-
-Ab etwa **20 Aufnahmen pro Klasse (30 s Audio)** ist die Accuracy auf ungestörten Daten gesättigt. Mehr Daten verbessern
-vor allem noch die Robustheit gegenüber Störgeräuschen.
-
-Die Lernkurve ist eine freiwillige Ergänzung und nicht Teil der Anforderungen. Ausgewertet wurde nur dieser erste
-Lauf mit Rohdaten.
 
 > [!todo] Ergänzen
 > Konfusionsmatrizen aus `results/eval.md` übernehmen.
 
-### 9.3 Live-Prüfung
+### 9.2 Live-Prüfung
 Live-Vorhersagen pro Modell sind in InfluxDB gespeichert (Measurement `prediction`, z. B. 3 Tage: ~11 500 Fenster mit
 „leicht gefiltert“ auf zwei ESP32). Seit dem 16.12.2026 werden auffällige Fenster mit Audio gespeichert und
 können geprüft werden. Der Anteil richtig geprüfter Ausschnitte erscheint im Dashboard („live geprüft“) und im
@@ -621,11 +580,11 @@ Balkendiagramm „Testdaten vs. live geprüft“.
 | Raspberry Pi, Docker | alle Dienste als Container (`docker-compose.pi.yml`) | ✅ |
 | MQTT | Mosquitto; Audio, Pegel, Status, Vorhersagen und Steuerung | ✅ |
 | Time-Series-DB | InfluxDB 2.9, Bucket `robustear_ml` | ✅ |
-| Grafana | Live-Dashboard je ESP32, Modellvergleich, Lernkurve, System | ✅ |
+| Grafana | Live-Dashboard je ESP32, Modellvergleich, System | ✅ |
 | SenseHat: LED-Matrix | Klasse als Farbe, Konfidenzbalken, aktives Modell | ✅ |
 | SenseHat: Joystick | Modell umschalten | ✅ |
 | SenseHat: Umweltsensoren | Temperatur, Feuchte, Druck (+ CPU-Temp.) in InfluxDB/Grafana | ✅ |
-| 2× INMP441 an ESP32 (I2S) | Firmware und Verdrahtung für Stereo auf einem Bus | ⚠️ Mic 2 bei den Messungen nicht angeschlossen |
+| 2× INMP441 (I2S) nehmen gleichzeitig dasselbe Signal auf | 2 ESP32 mit je einem INMP441 (linker Kanal), gleichzeitige Aufnahme beider Geräte | ✅ angepasst: ein Mikrofon pro ESP32 statt zwei an einem |
 | Varianten roh / leicht / stark, gleiche Architektur | `dsp.py` + identisches CNN | ✅ |
 | Vergleich Accuracy, F1, Robustheit, Latenz | `evaluate.py`, `results/eval.md`, Grafana | ✅ |
 | Live: Klasse, Konfidenz, Pegelverlauf | Grafana, LED, Konsole, PC-Monitor | ✅ |
@@ -634,7 +593,6 @@ Balkendiagramm „Testdaten vs. live geprüft“.
 | UML-Deployment-Diagramm | [[#2.1 UML-Deployment-Diagramm]] | ✅ |
 | Deployment-Diagramm: Rohdaten → InfluxDB, ML Test → Grafana | Live-Ergebnisse + Audio-Ausschnitte (FLAC) in InfluxDB, Prüfseite; Trainingsdaten bewusst als WAV-Dateien (Begründung in Kapitel 2) | ✅ angepasst |
 | Bonus: Transfer Learning | `train_transfer.py` (YAMNet), Accuracy 0.991 | ✅ |
-| Zusätzlich: Lernkurve | `lernkurve.py`, Grafana-Zeile „Lernkurve“ | ✅ (Zusatz, Stichprobe mit Rohdaten) |
 | Zusätzlich: Fehlvorhersagen prüfen | Audio-Ausschnitte (FLAC) in InfluxDB, Prüfseite, `review` | ✅ |
 
 ---
@@ -642,7 +600,7 @@ Balkendiagramm „Testdaten vs. live geprüft“.
 ## 11 Grenzen, Erkenntnisse, Ausblick
 
 **Grenzen**
-- Der **rechte Kanal (Mikrofon 2)** war bei allen Aufnahmen nicht angeschlossen. Ausgewertet wurde nur ein Mikrofon pro ESP32.
+- **Ein Mikrofon pro ESP32** (linker Kanal). Stereo-Auswertung auf einem Gerät (z. B. Richtung) ist damit nicht möglich; die beiden Mikrofone sitzen auf zwei getrennten Geräten.
 - **Störgeräusch synthetisch** (rosa Rauschen). Echte Geräusche wie Musik, Lüfter oder Sprache können andere Ergebnisse liefern.
 - **Klasse `hintergrund` unterrepräsentiert** (50 statt ~175 Aufnahmen).
 - **Testmenge klein** (116 Fenster): Ein Fenster entspricht 0.9 Prozentpunkten. Unterschiede unter ~2 % sind nicht aussagekräftig.
@@ -650,12 +608,12 @@ Balkendiagramm „Testdaten vs. live geprüft“.
 - Aufnahmen aus wenigen Räumen und von einer Person. Die Generalisierung auf andere Umgebungen ist nicht geprüft.
 
 **Erkenntnisse aus der Umsetzung**
-- **Tote Kanäle verfälschen die Bewertung stark:** Mit dem stummen rechten Kanal lag die Accuracy anfangs bei 0.61. Das Modell sagte für Stille immer „klopfen“. Seit tote Kanäle übersprungen werden, sind es 0.97.
+- **Leere Kanäle verfälschen die Bewertung stark:** Solange der leere rechte Kanal als eigenes Trainingsbeispiel mitlief, lag die Accuracy bei 0.61. Das Modell sagte für Stille immer „klopfen“. Seit tote Kanäle übersprungen werden, sind es 0.97.
 - **Digitale Verstärkung:** Die obersten 16 der 24 Bit des INMP441 sind sehr leise. Ein Shift von 13 statt 16 (+18 dB) nutzt den Wertebereich besser, ohne bei normaler Lautstärke zu übersteuern.
 - **MQTT QoS 1** mit Duplikaterkennung über die Sequenznummer: 0 verlorene Blöcke im Normalbetrieb.
 
 **Ausblick**
-- Mikrofon 2 anschließen und Ein- gegen Zwei-Mikrofon-Training in der Lernkurve vergleichen.
+- Zweites Mikrofon an denselben ESP32 (rechter Kanal) und Ein- gegen Zwei-Mikrofon-Training vergleichen.
 - Echte Störgeräusche aufnehmen (`record --noise`) und mit Störgeräusch-Augmentierung trainieren. Das würde die Robustheit gezielt verbessern.
 - Fehler aus der Live-Prüfung gezielt als Trainingsdaten übernehmen (Häkchen auf der Prüfseite) und neu trainieren.
 - Transfer Learning mit Rohdaten statt leicht gefiltertem Eingang vergleichen (`--filter raw`).
@@ -685,7 +643,6 @@ Tasten im Monitor: `l` / `r` / `b` wählen den Wiedergabekanal, `m` schaltet stu
 | `docker compose -f docker-compose.pi.yml run --rm ml python -m robustear.record --label X --count 30` | Aufnahmen |
 | `TRAIN python -m robustear.train --variant all` | Live-Modelle trainieren |
 | `TRAIN python -m robustear.train_transfer` | Transfer Learning |
-| `TRAIN python -m robustear.lernkurve` | Lernkurve |
 | `docker compose -f docker-compose.pi.yml run --rm ml python -m robustear.evaluate` | Modellvergleich |
 | `python3 tools/live.py` | Erkennung live in der Konsole |
 | Browser `http://192.168.1.55:8000/clips` | gespeicherte Ausschnitte anhören und prüfen |
@@ -710,11 +667,11 @@ python3 tools/setup_existing.py        # in Grafana importieren
 | `setup_existing.py`: Grafana-Login 401 | `GRAFANA_PASSWORD` in `.env` stimmt nicht. Zurücksetzen: `docker exec grafana grafana cli admin reset-admin-password NEU` |
 | `robustear` in PowerShell nicht gefunden | mit `.\robustear` starten |
 | `scp`: „Could not resolve hostname c“ | `scp` mit `C:\...` muss in PowerShell **auf dem PC** laufen, nicht in PuTTY |
-| Ein Kanal „KEIN SIGNAL / alles 0“ | Mikrofon nicht angeschlossen oder L/R-Pin falsch. Tausch-Test: SD von Mic 1 lösen, L/R von Mic 2 auf GND |
+| Rechter Kanal „KEIN SIGNAL / alles 0“ | **normal**, pro ESP32 ist nur links ein Mikrofon angeschlossen |
+| Linker Kanal „alles 0“ | Mikrofon nicht angeschlossen, SD/SCK/WS vertauscht oder L/R nicht auf GND |
 | Zwei ESP32 trennen sich ständig | gleiche Geräte-ID → in menuconfig eindeutige IDs vergeben |
 | Clipping / Übersteuerung | Abstand vergrößern (≥ 30 cm) oder `GAIN_SHIFT` in `main.c` erhöhen. Danach nicht mit alten Aufnahmen mischen |
 | Training sehr langsam | CPU-Temperatur prüfen (Panel „Messbedingungen“), Pi kühlen. Keine zwei Trainings gleichzeitig |
-| Lernkurve bricht ohne Meldung ab | Speicher voll: `sudo dmesg \| grep -i killed`. Mit `--seeds 1` oder weniger Stufen starten |
 | Neue Modelle nicht aktiv | `docker compose -f docker-compose.pi.yml logs ml`. Der Dienst lädt `models/*.tflite` automatisch |
 | Tabelle „Gespeicherte Audio-Ausschnitte“ bleibt leer | Ausschnitte gibt es erst ab diesem Update und nur bei auffälligen Fenstern. Bridge-Log prüfen: `docker logs robustear-bridge2 \| grep -i bucket` |
 | Bridge: „Bucket … konnte nicht angelegt werden“ | Token ohne Rechte zum Anlegen. In InfluxDB (`:8086` → Buckets) `robustear_ml_audio` mit 7 Tagen Aufbewahrung von Hand anlegen |

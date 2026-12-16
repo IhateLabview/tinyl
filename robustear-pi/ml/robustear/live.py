@@ -321,7 +321,7 @@ class LiveService:
 <div class="bt">{btns}</div></div>""")
         opts = "".join(f'<option{" selected" if reason == o else ""}>{o}</option>'
                        for o in ("", "erkannt", "unsicher", "laut", "alle"))
-        return f"""<!doctype html><meta charset=utf-8><title>RobustEar - Ausschnitte pruefen</title>
+        return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>RobustEar - Ausschnitte pruefen</title>
 <style>body{{font-family:sans-serif;margin:1.5em;max-width:1000px}}.clip{{border:1px solid #ccc;border-radius:8px;
 padding:.6em;margin:.6em 0}}.focus{{border:3px solid #2a7}}canvas{{display:block;width:100%;height:70px;background:#f6f6f6;
 margin:.3em 0}}audio{{width:100%}}button{{margin:.2em;padding:.4em .8em;border-radius:6px;border:1px solid #888;
@@ -415,7 +415,7 @@ const f=document.querySelector('.focus');if(f)f.scrollIntoView({{block:'center'}
                     f'href="/model/{n}">{C.MODEL_LABELS[n]}</a>' for n in C.MODELS)
                 lp = next(iter(svc.last_pred.values()), None)
                 cur = (f"<p>Erkannt: <b>{lp['class']}</b> ({lp['confidence']*100:.0f} %)</p>" if lp else "")
-                self._send(200, f"""<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=2>
+                self._send(200, f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv=refresh content=2>
 <title>RobustEar</title><style>body{{font-family:sans-serif;margin:2em}}
 .b{{display:inline-block;padding:.8em 1.2em;margin:.3em;border:2px solid #888;border-radius:8px;
 text-decoration:none;color:#222}}.on{{background:#2a7;color:#fff;border-color:#2a7}}.na{{opacity:.4}}</style>
